@@ -16,6 +16,7 @@ import {
   formatProductionHours,
   formatTime12Hour,
 } from "../../utils/timeFormat";
+import { isGraceLateRecord } from "../../utils/attendanceHelpers";
 import "./ManagerAttendance.css";
 
 function formatTimeForInput(time) {
@@ -51,15 +52,6 @@ function parseEditTime(value) {
     return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00`;
   }
   return null;
-}
-
-function isGraceLateLogin(record = {}) {
-  const raw = record.check_in_time || record.office_in || record.checkIn;
-  if (!raw) return false;
-  const [h, m] = String(raw).slice(0, 5).split(":").map(Number);
-  if (Number.isNaN(h) || Number.isNaN(m)) return false;
-  const minutes = h * 60 + m;
-  return minutes >= 10 * 60 + 15 && minutes < 10 * 60 + 30;
 }
 
 function getStatusBadge(status) {
@@ -173,7 +165,7 @@ export default function ManagerAttendance() {
       const start = new Date(date.getFullYear(), date.getMonth(), 1).toISOString().slice(0, 10);
       const end = new Date(date.getFullYear(), date.getMonth() + 1, 0).toISOString().slice(0, 10);
       const records = await fetchSelfHistory(start, end);
-      const lateCount = records.filter(isGraceLateLogin).length;
+      const lateCount = records.filter(isGraceLateRecord).length;
       setMonthlyLateCount(lateCount);
     } catch (err) {
       console.warn(err);
@@ -207,7 +199,7 @@ export default function ManagerAttendance() {
         totalLeave,
       });
 
-      const lateEmps = attRecords.filter(isGraceLateLogin);
+      const lateEmps = attRecords.filter(isGraceLateRecord);
       setLateEmployees(lateEmps);
 
       const lb = leaderboardResult.status === "fulfilled" ? leaderboardResult.value : [];

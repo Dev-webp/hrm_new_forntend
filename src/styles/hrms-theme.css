@@ -228,7 +228,7 @@ body.hrms-dashboard {
   box-shadow: 0 12px 28px rgba(13, 71, 161, 0.13) !important;
 }
 
-table,
+body:not(.crm-leads-ui) table,
 .att-table,
 .leave-table,
 .breaks-table {
@@ -236,7 +236,7 @@ table,
   color: #1a2b4b;
 }
 
-th,
+body:not(.crm-leads-ui) th,
 .att-table th,
 .leave-table th,
 .breaks-table th {
@@ -245,12 +245,12 @@ th,
   border-color: #dbe7f3 !important;
 }
 
-td,
-tr {
+body:not(.crm-leads-ui) td,
+body:not(.crm-leads-ui) tr {
   border-color: #e5edf5 !important;
 }
 
-tbody tr:hover {
+body:not(.crm-leads-ui) tbody tr:hover {
   background: #f7fbff !important;
 }
 
@@ -899,7 +899,7 @@ body.hrms-dashboard {
   box-shadow: 0 4px 16px rgba(13, 71, 161, 0.06) !important;
 }
 
-table thead th {
+body:not(.crm-leads-ui) table thead th {
   position: sticky;
   top: 0;
   z-index: 2;
@@ -1459,27 +1459,27 @@ canvas {
   color: #64748b !important;
 }
 
-.table-wrapper table,
-.table-container table,
-.table-card table,
-table {
+body:not(.crm-leads-ui) .table-wrapper table,
+body:not(.crm-leads-ui) .table-container table,
+body:not(.crm-leads-ui) .table-card table,
+body:not(.crm-leads-ui) table {
   background: #ffffff !important;
   color: #1a2b4b !important;
 }
 
-table th {
+body:not(.crm-leads-ui) table th {
   background: #eaf4ff !important;
   color: #0d47a1 !important;
   border-color: #dbe7f3 !important;
 }
 
-table td {
+body:not(.crm-leads-ui) table td {
   background: #ffffff !important;
   color: #1a2b4b !important;
   border-color: #e5edf5 !important;
 }
 
-table tbody tr:hover td {
+body:not(.crm-leads-ui) table tbody tr:hover td {
   background: #f7fbff !important;
 }
 
@@ -1672,7 +1672,7 @@ textarea::placeholder {
   text-shadow: none !important;
 }
 
-:where(
+body:not(.crm-leads-ui) :where(
   .main-panel,
   .main-content,
   .main,
@@ -1684,7 +1684,7 @@ textarea::placeholder {
   color: var(--color-text-body) !important;
 }
 
-:where(
+body:not(.crm-leads-ui) :where(
   .main-panel,
   .main-content,
   .main,

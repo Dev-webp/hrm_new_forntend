@@ -7,13 +7,17 @@ import {
 import PersonIcon from "@mui/icons-material/Person";
 import PrintIcon from "@mui/icons-material/Print";
 
-const API = "https://invoice.vjcoverseas.com/api";
-
-// Lead history route is nested under the portal prefix (/admin or /manager).
+// Lead history route is nested under the portal prefix (/admin, /manager, /employee, /subadmin).
 const leadHistoryUrl = (id) => {
-  const base = window.location.pathname.startsWith("/manager") ? "/manager" : "/admin";
+  const p = window.location.pathname;
+  const base = p.startsWith("/manager") ? "/manager"
+    : p.startsWith("/employee") ? "/employee"
+    : p.startsWith("/subadmin") ? "/subadmin" : "/admin";
   return `${base}/crm/lead-history/${id}`;
 };
+
+
+const API = import.meta.env.VITE_INVOICE_API_URL || import.meta.env.VITE_API_URL || "https://invoice.vjcoverseas.com/api";
 
 const authHeader = () => ({
   Authorization: `Bearer ${localStorage.getItem("vjc_invoice_auth")}`,

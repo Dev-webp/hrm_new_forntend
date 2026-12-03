@@ -22,19 +22,24 @@ import AccessTimeRoundedIcon from "@mui/icons-material/AccessTimeRounded";
 import TrendingUpRoundedIcon from "@mui/icons-material/TrendingUpRounded";
 import MoreHorizRoundedIcon from "@mui/icons-material/MoreHorizRounded";
 
-const API = import.meta.env.VITE_INVOICE_API_URL || "http://localhost:5000/api";
-
-// Lead history route is nested under the portal prefix (/admin or /manager).
+// Lead history route is nested under the portal prefix (/admin, /manager, /employee, /subadmin).
 const leadHistoryUrl = (id) => {
-  const base = window.location.pathname.startsWith("/manager") ? "/manager" : "/admin";
+  const p = window.location.pathname;
+  const base = p.startsWith("/manager") ? "/manager"
+    : p.startsWith("/employee") ? "/employee"
+    : p.startsWith("/subadmin") ? "/subadmin" : "/admin";
   return `${base}/crm/lead-history/${id}`;
 };
+
+
+const API = import.meta.env.VITE_INVOICE_API_URL || import.meta.env.VITE_API_URL || "https://invoice.vjcoverseas.com/api";
 
 const authHeader = () => ({
   Authorization: `Bearer ${localStorage.getItem("vjc_invoice_auth")}`,
 });
 
 const RANGES = [
+  { key: "all", label: "All time" },
   { key: "today", label: "Today" },
   { key: "yesterday", label: "Yesterday" },
   { key: "7d", label: "Last 7 days" },
@@ -195,9 +200,9 @@ function Panel({ title, subtitle, icon, children, action }) {
   );
 }
 
-export default function TeamMonitorTab({ onGoPending }) {
-  const [range, setRange] = useState("today");
-  const [selectedDate, setSelectedDate] = useState("");
+export default function TeamMonitorTab({ onGoPending, onGoView }) {
+      const [range, setRange] = useState("all");
+    const [selectedDate, setSelectedDate] = useState("");
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -261,9 +266,18 @@ const load = useCallback(
     );
   }
 
-  const s = data?.summary || {};
+    const s = data?.summary || {};
   const prev = data?.previous || {};
-  const allAgents = data?.agents || [];
+  const ov = data?.overall || null;   // NEW — live totals from all leads (follows the date filter)
+  const agentOv = Object.fromEntries((ov?.by_agent || []).map((x) => [String(x.id), x]));
+  const allAgents = (data?.agents || []).map((a) => {
+    if (!ov) return a;
+    const x = agentOv[String(a.id)] || {};
+    return { ...a, leads: x.leads || 0, contacted: x.contacted || 0, warm: x.warm || 0, prospect: x.prospect || 0 };
+  });
+  const pipe = ov
+    ? { received: ov.total, assigned: ov.assigned, contacted: ov.contacted, warm_prospect: ov.warm_prospect, pending_agreement: ov.pending_agreement, closed: ov.closed }
+    : s;
 
   const departments = [
     ...new Set(allAgents.map((a) => a.department).filter(Boolean)),
@@ -278,14 +292,14 @@ const load = useCallback(
           .includes(search.toLowerCase()))
   );
 
-  const sources = data?.by_source || [];
-  const maxSource = Math.max(
+  const sources = ov?.by_source || data?.by_source || [];
+    const maxSource = Math.max(
     1,
     ...sources.map((x) => Number(x.count || 0))
   );
 
-  const byDept = data?.by_department || [];
-  const maxDept = Math.max(
+  const byDept = ov?.by_department || data?.by_department || [];
+    const maxDept = Math.max(
     1,
     ...byDept.map((x) => Number(x.new_leads || 0))
   );
@@ -303,6 +317,7 @@ const load = useCallback(
 
   const openLeads = data?.open_leads || [];
   const redFlags = data?.red_flag_feed || [];
+  const meetings = data?.meetings?.agents || [];   // NEW — Client Meetings summary
 
   const pending = Number(s.pending_assignment || 0);
   const sla = pct(s.contacted, s.assigned);
@@ -581,13 +596,11 @@ onChange={(e) => {
           progress={sla}
         />
 
-        <Metric
-          icon={<FactCheckRoundedIcon />}
-          label="Pending Assessments"
-          value={fmt(
-            s.pending_assessments ?? s.pending_assessment ?? 0
-          )}
-          note="Awaiting review"
+               <Metric
+          icon={<DescriptionRoundedIcon />}
+          label="Total Leads"
+          value={fmt(ov ? ov.total : s.received)}
+          note={ov ? `Includes ${fmt(ov.dead)} dead · ${rangeLabel}` : rangeLabel}
           color={COLORS.purple}
         />
       </Box>
@@ -879,16 +892,14 @@ onChange={(e) => {
               }
             />
 
-            <ActionCard
-              icon={<FactCheckRoundedIcon />}
-              count={Number(
-                s.pending_assessments ?? s.pending_assessment ?? 0
-              )}
-              title="Pending Assessments"
-              detail="Awaiting review and approval"
+                       <ActionCard
+              icon={<DescriptionRoundedIcon />}
+              count={ov ? ov.total : Number(s.received || 0)}
+              title="Total Leads"
+              detail="Open View Enquiry to see all"
               color={COLORS.purple}
-              button="Review Now"
-              onClick={onGoPending}
+              button="View Enquiry"
+              onClick={onGoView}
             />
           </Panel>
 
@@ -949,15 +960,16 @@ onChange={(e) => {
           title="Lead Pipeline"
           subtitle={`Current status overview · ${rangeLabel}`}
           icon={<QueryStatsRoundedIcon />}
-          action={tag(`Total ${fmt(s.received)}`, "#e4efff", COLORS.blue)}
+                   action={tag(`Total ${fmt(pipe.received)}`, "#e4efff", COLORS.blue)}
         >
           {[
-            ["New / Received", s.received, COLORS.blue],
-            ["Assigned", s.assigned, COLORS.green],
-            ["Contacted", s.contacted, "#0ab89b"],
-            ["Warm / Prospect", s.warm_prospect, COLORS.orange],
-            ["Pending Agreement", s.pending_agreement, COLORS.purple],
-            ["Closed", s.closed, COLORS.pink],
+            ["Total leads", pipe.received, COLORS.blue],
+            ["Assigned", pipe.assigned, COLORS.green],
+            ["Contacted", pipe.contacted, "#0ab89b"],
+            ["Warm / Prospect", pipe.warm_prospect, COLORS.orange],
+            ["Pending Agreement", pipe.pending_agreement, COLORS.purple],
+            ["Closed", pipe.closed, COLORS.pink],
+            ["Dead", ov ? ov.dead : 0, "#8a9bb5"],
           ].map(([label, value, color]) => (
             <Box
               key={label}
@@ -985,8 +997,8 @@ onChange={(e) => {
               >
                 <Box
                   sx={{
-                    width: `${pct(value, s.received)}%`,
-                    height: "100%",
+                    width: `${pct(value, pipe.received)}%`,
+                     height: "100%",
                     bgcolor: color,
                     borderRadius: 8,
                   }}
@@ -1249,6 +1261,102 @@ onChange={(e) => {
         </Panel>
       </Box>
 
+            {/* NEW — Client Meetings: how many meetings, how long, who is over 30 min */}
+      <Box sx={{ mt: 1.5 }}>
+        <Panel
+          title="Client Meetings"
+          subtitle={`Meeting Mode usage · ${rangeLabel}`}
+          icon={<AccessTimeRoundedIcon />}
+          action={tag(
+            `${meetings.reduce((n, m) => n + Number(m.meetings || 0), 0)} meetings`,
+            "#e4efff",
+            COLORS.blue
+          )}
+        >
+          <Box sx={{ overflowX: "auto" }}>
+            <Box sx={{ minWidth: 560 }}>
+              <Box
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: "minmax(140px,1.4fr) 80px 110px 110px 80px 120px",
+                  gap: 0.7, px: 0.5, py: 1, bgcolor: "#f5f8fd", borderRadius: 1.5,
+                  color: COLORS.muted, fontSize: 10, fontWeight: 750,
+                }}
+              >
+                <span>Agent</span>
+                <span>Meetings</span>
+                <span>Total time</span>
+                <span>Longest</span>
+                <span>30+ min</span>
+                <span>Status</span>
+              </Box>
+
+              {meetings.map((m) => {
+                const longColor =
+                  Number(m.longest_sec) >= 1800 ? "#d32f2f" : Number(m.longest_sec) >= 900 ? "#eb6834" : "#1e9e5a";
+                return (
+                  <Box
+                    key={m.staff_id}
+                    sx={{
+                      display: "grid",
+                      gridTemplateColumns: "minmax(140px,1.4fr) 80px 110px 110px 80px 120px",
+                      gap: 0.7, alignItems: "center", px: 0.5, py: 1.05,
+                      borderBottom: `1px solid ${COLORS.border}`, fontSize: 11,
+                    }}
+                  >
+                    <Typography noWrap sx={{ fontSize: 11, fontWeight: 750 }}>
+                      {m.name || `Staff #${m.staff_id}`}
+                    </Typography>
+                    <Typography sx={{ fontSize: 12, fontWeight: 800, color: COLORS.blue }}>
+                      {fmt(m.meetings)}
+                    </Typography>
+                    <Typography sx={{ fontSize: 12, fontWeight: 700 }}>{fmtDur(m.total_sec)}</Typography>
+                    <Typography sx={{ fontSize: 12, fontWeight: 800, color: longColor }}>
+                      {fmtDur(m.longest_sec)}
+                    </Typography>
+                    <Typography
+                      sx={{ fontSize: 12, fontWeight: 800, color: Number(m.over_30) ? "#d32f2f" : COLORS.green }}
+                    >
+                      {fmt(m.over_30)}
+                    </Typography>
+                                       <Box>
+                      {m.in_meeting_now
+                        ? tag("In meeting now", "#ffe3e3", "#c62828")
+                        : tag("Completed", "#d9f8ec", "#07865a")}
+                    </Box>
+
+                    {/* NEW — every meeting: start – end · duration (green < 15, orange 15-30, red 30+) */}
+                    <Box sx={{ gridColumn: "1 / -1", display: "flex", flexWrap: "wrap", gap: 0.75, pt: 0.5 }}>
+                      {(m.list || []).map((x, k) => {
+                        const d = Number(x.duration_sec || 0);
+                        const c = d >= 1800 ? "#d32f2f" : d >= 900 ? "#eb6834" : "#1e9e5a";
+                        return (
+                          <Box
+                            key={k}
+                            sx={{
+                              px: 1, py: 0.4, borderRadius: 1.5, fontSize: 10.5, fontWeight: 700,
+                              color: c, border: `1px solid ${c}`, bgcolor: "#fff",
+                            }}
+                          >
+                            #{k + 1} · {fmtClock(x.started_at)} – {x.running ? "now" : fmtClock(x.ended_at)} · {fmtDur(d)}
+                          </Box>
+                        );
+                      })}
+                    </Box>
+                  </Box>
+                );
+              })}
+
+              {!meetings.length && (
+                <Typography sx={{ p: 2, color: COLORS.muted, fontSize: 12 }}>
+                  No client meetings recorded for this period.
+                </Typography>
+              )}
+            </Box>
+          </Box>
+        </Panel>
+      </Box>
+
       {self && (
         <Alert severity="info" sx={{ mt: 1.5 }}>
           Showing your own team-monitor data based on your account permissions.
@@ -1399,8 +1507,22 @@ onChange={(e) => {
   );
 }
 
+function fmtDur(sec = 0) {
+  const s = Math.round(Number(sec || 0));
+  if (s < 60) return `${s} sec`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
+function fmtClock(iso) {
+  return iso
+    ? new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true })
+    : "—";
+}
+
 function diffText(current = 0, previous = 0) {
-  const d = Number(current || 0) - Number(previous || 0);
+      const d = Number(current || 0) - Number(previous || 0);
   return `${d >= 0 ? "+" : ""}${d}`;
 }
 

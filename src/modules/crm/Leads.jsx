@@ -1,7 +1,8 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   Box, Typography, Grid, Card, CardContent, Button, TextField,
   Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
+  TablePagination,
   Paper, Dialog, DialogTitle, DialogContent, DialogActions,
   MenuItem, Chip, Checkbox, Stack, CircularProgress, Alert,
   FormGroup, FormControlLabel, Select, InputLabel, FormControl,
@@ -34,9 +35,30 @@ import EventIcon from "@mui/icons-material/Event";   // NEW
 import FlagIcon from "@mui/icons-material/Flag";   // NEW
 import AccessTimeIcon from "@mui/icons-material/AccessTime";   // NEW
 import CheckIcon from "@mui/icons-material/Check";   // NEW — Followup "mark done" button
+import DownloadIcon from "@mui/icons-material/Download";
+import FilterListIcon from "@mui/icons-material/FilterList";
+import VisibilityIcon from "@mui/icons-material/Visibility";
 import Switch from "@mui/material/Switch";   // NEW — Client Meeting Mode toggle
 import TeamMonitorTab from "./TeamMonitorTab";   // NEW — Team Monitor tab
-const API = import.meta.env.VITE_INVOICE_API_URL || "http://localhost:5000/api";
+import RecyclingQueueTab from "./LeadControl";
+import ContactAttemptTab from "./ContactAttemptTab";
+import WalkInDesk from "./WalkInDesk";
+import Overview from "./Overview";      // NEW — redesigned Overview tab
+import LeadDrawer from "./LeadDrawer";  // NEW — right-hand lead panel
+import AdminSettings from "./AdminSettings";
+const API = import.meta.env.VITE_INVOICE_API_URL || import.meta.env.VITE_API_URL ||
+  (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
+    ? "http://localhost:5000/api"
+    : "https://invoice.vjcoverseas.com/api");
+// Lead history route is nested under the portal prefix (/admin, /manager, /employee, /subadmin).
+const leadHistoryUrl = (id) => {
+  const p = window.location.pathname;
+  const base = p.startsWith("/manager") ? "/manager"
+    : p.startsWith("/employee") ? "/employee"
+    : p.startsWith("/subadmin") ? "/subadmin" : "/admin";
+  return `${base}/crm/lead-history/${id}`;
+};
+
 // ── Assumption: after login you store the logged-in user's basic info here.
 // If your Login.jsx stores it under a different key / shape, just change
 // this one line below (getCurrentUser) — nothing else needs to change.
@@ -51,6 +73,16 @@ const getCurrentUser = () => {
 const authHeader = () => ({
   Authorization: `Bearer ${localStorage.getItem("vjc_invoice_auth")}`,
 });
+
+const formatExportDateTime = (value) => {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata", day: "2-digit", month: "2-digit", year: "numeric",
+    hour: "2-digit", minute: "2-digit", hour12: true,
+  }).format(date).replace(",", "");
+};
 
 const SOURCES = [
   "Direct Call", "Facebook", "Instagram", "LinkedIn",
@@ -263,6 +295,165 @@ const COUNTRIES = [
 ];
 
 const STATUS_OPTIONS = ["New", "Warm", "Cold", "Prospect", "HOLD", "Pending Agreement", "Closed", "Dead"];
+const STATUS_COLORS = {
+  New: "#0B5E56", Warm: "#7A4000", Cold: "#174A85",
+  Prospect: "#0B5E56", HOLD: "#7A4000", "Pending Agreement": "#174A85",
+  Closed: "#3D4A5C", Dead: "#3D4A5C",
+};
+function StatusSelect({ value, onChange, disabled = false }) {
+  const fg = STATUS_COLORS[value] || "#3D4A5C";
+
+  return (
+    <Box
+      component="select"
+      value={value}
+      onChange={onChange}
+      disabled={disabled}
+      sx={{
+        display: "block",
+        boxSizing: "border-box",
+        minWidth: 110,
+        width: "100%",
+        maxWidth: 156,
+        height: 34,
+        px: 1,
+        pr: 3,
+        border: "1px solid #cbd5e1 !important",
+        borderLeft: `3px solid ${fg} !important`,
+        borderRadius: "8px",
+        bgcolor: "#fff !important",
+        color: `${fg} !important`,
+        fontSize: 12.5,
+        fontWeight: 650,
+        lineHeight: "normal",
+        cursor: disabled ? "not-allowed" : "pointer",
+        transition: "border-color .18s ease, box-shadow .18s ease",
+        "&:hover:not(:disabled)": { borderColor: "#94a3b8 !important" },
+        "&:focus": {
+          outline: "none",
+          borderColor: "#0f766e !important",
+          boxShadow: "0 0 0 3px rgba(15, 118, 110, 0.12) !important",
+        },
+        "&:disabled": {
+          bgcolor: "#f8fafc !important",
+          color: "#64748b !important",
+          opacity: 0.72,
+          cursor: "not-allowed",
+        },
+      }}
+    >
+      {STATUS_OPTIONS.map((status) => (
+        <Box component="option" key={status} value={status}>
+          {status}
+        </Box>
+      ))}
+    </Box>
+  );
+}
+const BRANCH_OPTIONS = ["Hyderabad", "Bangalore"];
+
+// Country codes with flags for contact number
+const COUNTRY_CODES = [
+  { code: "+91", country: "India", flag: "in" },
+  { code: "+1", country: "USA/Canada", flag: "us" },
+  { code: "+44", country: "UK", flag: "gb" },
+  { code: "+61", country: "Australia", flag: "au" },
+  { code: "+49", country: "Germany", flag: "de" },
+  { code: "+33", country: "France", flag: "fr" },
+  { code: "+39", country: "Italy", flag: "it" },
+  { code: "+34", country: "Spain", flag: "es" },
+  { code: "+31", country: "Netherlands", flag: "nl" },
+  { code: "+41", country: "Switzerland", flag: "ch" },
+  { code: "+46", country: "Sweden", flag: "se" },
+  { code: "+47", country: "Norway", flag: "no" },
+  { code: "+45", country: "Denmark", flag: "dk" },
+  { code: "+358", country: "Finland", flag: "fi" },
+  { code: "+48", country: "Poland", flag: "pl" },
+  { code: "+420", country: "Czech Republic", flag: "cz" },
+  { code: "+36", country: "Hungary", flag: "hu" },
+  { code: "+40", country: "Romania", flag: "ro" },
+  { code: "+359", country: "Bulgaria", flag: "bg" },
+  { code: "+30", country: "Greece", flag: "gr" },
+  { code: "+90", country: "Turkey", flag: "tr" },
+  { code: "+971", country: "UAE", flag: "ae" },
+  { code: "+966", country: "Saudi Arabia", flag: "sa" },
+  { code: "+974", country: "Qatar", flag: "qa" },
+  { code: "+965", country: "Kuwait", flag: "kw" },
+  { code: "+968", country: "Oman", flag: "om" },
+  { code: "+973", country: "Bahrain", flag: "bh" },
+  { code: "+962", country: "Jordan", flag: "jo" },
+  { code: "+961", country: "Lebanon", flag: "lb" },
+  { code: "+964", country: "Iraq", flag: "iq" },
+  { code: "+98", country: "Iran", flag: "ir" },
+  { code: "+994", country: "Azerbaijan", flag: "az" },
+  { code: "+995", country: "Georgia", flag: "ge" },
+  { code: "+374", country: "Armenia", flag: "am" },
+  { code: "+375", country: "Belarus", flag: "by" },
+  { code: "+380", country: "Ukraine", flag: "ua" },
+  { code: "+7", country: "Russia/Kazakhstan", flag: "ru" },
+  { code: "+86", country: "China", flag: "cn" },
+  { code: "+81", country: "Japan", flag: "jp" },
+  { code: "+82", country: "South Korea", flag: "kr" },
+  { code: "+852", country: "Hong Kong", flag: "hk" },
+  { code: "+886", country: "Taiwan", flag: "tw" },
+  { code: "+65", country: "Singapore", flag: "sg" },
+  { code: "+60", country: "Malaysia", flag: "my" },
+  { code: "+66", country: "Thailand", flag: "th" },
+  { code: "+84", country: "Vietnam", flag: "vn" },
+  { code: "+62", country: "Indonesia", flag: "id" },
+  { code: "+63", country: "Philippines", flag: "ph" },
+  { code: "+880", country: "Bangladesh", flag: "bd" },
+  { code: "+94", country: "Sri Lanka", flag: "lk" },
+  { code: "+977", country: "Nepal", flag: "np" },
+  { code: "+92", country: "Pakistan", flag: "pk" },
+  { code: "+93", country: "Afghanistan", flag: "af" },
+  { code: "+95", country: "Myanmar", flag: "mm" },
+  { code: "+855", country: "Cambodia", flag: "kh" },
+  { code: "+856", country: "Laos", flag: "la" },
+  { code: "+975", country: "Bhutan", flag: "bt" },
+  { code: "+960", country: "Maldives", flag: "mv" },
+  { code: "+670", country: "Timor-Leste", flag: "tl" },
+  { code: "+673", country: "Brunei", flag: "bn" },
+  { code: "+678", country: "Vanuatu", flag: "vu" },
+  { code: "+679", country: "Fiji", flag: "fj" },
+  { code: "+685", country: "Samoa", flag: "ws" },
+  { code: "+686", country: "Kiribati", flag: "ki" },
+  { code: "+687", country: "New Caledonia", flag: "nc" },
+  { code: "+689", country: "French Polynesia", flag: "pf" },
+  { code: "+690", country: "Tokelau", flag: "tk" },
+  { code: "+691", country: "Micronesia", flag: "fm" },
+  { code: "+692", country: "Marshall Islands", flag: "mh" },
+  { code: "+850", country: "North Korea", flag: "kp" },
+  { code: "+852", country: "Hong Kong", flag: "hk" },
+  { code: "+853", country: "Macau", flag: "mo" },
+  { code: "+855", country: "Cambodia", flag: "kh" },
+  { code: "+856", country: "Laos", flag: "la" },
+  { code: "+880", country: "Bangladesh", flag: "bd" },
+  { code: "+886", country: "Taiwan", flag: "tw" },
+  { code: "+960", country: "Maldives", flag: "mv" },
+  { code: "+961", country: "Lebanon", flag: "lb" },
+  { code: "+962", country: "Jordan", flag: "jo" },
+  { code: "+963", country: "Syria", flag: "sy" },
+  { code: "+964", country: "Iraq", flag: "iq" },
+  { code: "+965", country: "Kuwait", flag: "kw" },
+  { code: "+966", country: "Saudi Arabia", flag: "sa" },
+  { code: "+967", country: "Yemen", flag: "ye" },
+  { code: "+968", country: "Oman", flag: "om" },
+  { code: "+970", country: "Palestine", flag: "ps" },
+  { code: "+971", country: "UAE", flag: "ae" },
+  { code: "+972", country: "Israel", flag: "il" },
+  { code: "+973", country: "Bahrain", flag: "bh" },
+  { code: "+974", country: "Qatar", flag: "qa" },
+  { code: "+975", country: "Bhutan", flag: "bt" },
+  { code: "+976", country: "Mongolia", flag: "mn" },
+  { code: "+977", country: "Nepal", flag: "np" },
+  { code: "+992", country: "Tajikistan", flag: "tj" },
+  { code: "+993", country: "Turkmenistan", flag: "tm" },
+  { code: "+994", country: "Azerbaijan", flag: "az" },
+  { code: "+995", country: "Georgia", flag: "ge" },
+  { code: "+996", country: "Kyrgyzstan", flag: "kg" },
+  { code: "+998", country: "Uzbekistan", flag: "uz" },
+];
 // Sticky-column layout for the View Enquiry table — Checkbox / Created-Updated /
 // Name / Mobile stay pinned on the left while the remaining columns scroll.
 const STICKY_COL = {
@@ -273,18 +464,37 @@ const STICKY_COL = {
   mobile: { width: 130, left: 526 },     // was 446
 };
 
-// Row background color per status — matches the user requirements
+// All Leads: columns the user can show/hide. "customer" is always shown.
+const LIST_COLUMNS = [
+  { key: "customer", label: "Customer", required: true },
+  { key: "mobile", label: "Mobile" },
+  { key: "email", label: "Email" },
+  { key: "country", label: "Country" },
+  { key: "service", label: "Service" },
+  { key: "source", label: "Source" },
+  { key: "owner", label: "Owner" },
+  { key: "assigned_by", label: "Assigned by" },
+  { key: "branch", label: "Branch" },
+  { key: "status", label: "Status" },
+  { key: "followup", label: "Next follow-up" },
+  { key: "feedback", label: "Feedback" },
+  { key: "sla", label: "SLA Timer" },
+  { key: "created", label: "Created" },
+  { key: "updated", label: "Updated" },
+];
+const DEFAULT_LIST_COLS = ["customer", "country", "service", "owner", "status", "followup"];
 const statusRowColor = (status) => {
-  switch (String(status || "").trim().toLowerCase()) {
-    case "new": return "#FFFFFF";
-    case "warm": return "#F6D9A7";
-    case "cold": return "#FFFFFF";
-    case "prospect": return "#A9D6D1";
-    case "hold": return "#E3A6A1";
-    case "pending agreement": return "#FFFFFF";
-    case "closed": return "#FFFFFF";
-    case "dead": return "#D9D9D9";
-    default: return "#FFFFFF";
+  const s = (status || "").toLowerCase();
+  switch (s) {
+    case "new": return "#E2F4F0";
+    case "warm": return "#f6d9a7";
+    case "cold": return "#E3EEFB";
+    case "prospect": return "#a9d6d1";
+    case "hold": return "#e3a6a1";
+    case "pending agreement": return "#E3EEFB";
+    case "closed": return "#e8f5e9";
+    case "dead": return "#d9d9d9";
+    default: return "#ffffff";
   }
 };
 
@@ -299,51 +509,13 @@ const chipColor = (status) => {
   }
 };
 
-// Lead history route is nested under the portal prefix (/admin, /manager, or /employee).
-const leadHistoryUrl = (id) => {
-  const pathname = window.location.pathname;
-  let base;
-  if (pathname.startsWith("/manager")) {
-    base = "/manager";
-  } else if (pathname.startsWith("/employee")) {
-    base = "/employee";
-  } else {
-    base = "/admin";
-  }
-  return `${base}/crm/lead-history/${id}`;
-};
-
-// Status color coding for the per-row status dropdown
-const STATUS_COLORS = {
-  "New": "#1976d2",
-  "Warm": "#ed6c02",
-  "Cold": "#0288d1",
-  "Prospect": "#2e7d32",
-  "HOLD": "#d32f2f",
-  "Pending Agreement": "#8e24aa",
-  "Closed": "#616161",
-  "Dead": "#9e9e9e",
-};
-const statusColorFor = (status) => {
-  const key = Object.keys(STATUS_COLORS).find((k) => k.toLowerCase() === String(status || "").trim().toLowerCase());
-  return STATUS_COLORS[key] || "#9e9e9e";
-};
-const statusSelectSx = (status) => {
-  const c = statusColorFor(status);
-  return {
-    minWidth: 140,
-    "& .MuiSelect-select": { 
-      color: c, 
-      fontWeight: 600,
-    },
-  };
-};
-
 // AFTER
 const EMPTY_LEAD_FORM = {
   lead_name: "",
   contact_number: "",
+  contact_country_code: "+91", // NEW — default to India
   alternate_contact_number: "",
+  alternate_contact_country_code: "+91", // NEW — default to India
   email: "",
   gender: "",
   source: "",
@@ -640,10 +812,14 @@ function AddEnquiryForm({ onSaved, isChairman }) {
         if (blocking.length > 0 || needsChoice) return;   // NEW — only an active same-service enquiry (or an unanswered choice) stops saving   // NEW — number already exists, do not create a duplicate
     setSaving(true);
     try {
+      const currentUser = getCurrentUser();
+      const userId = currentUser.id || currentUser.userId || currentUser._id;
+      // If not chairman, assign lead directly to the creator (skip round-robin)
+      const directAssignStaffId = !isChairman ? userId : undefined;
       const res = await fetch(`${API}/leads`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeader() },
-               body: JSON.stringify({ ...form, confirm_new_enquiry: choice === "new" }),
+               body: JSON.stringify({ ...form, confirm_new_enquiry: choice === "new", direct_assign_staff_id: directAssignStaffId }),
       });
       const data = await res.json();
       if (data.success) {
@@ -665,7 +841,7 @@ function AddEnquiryForm({ onSaved, isChairman }) {
   return (
     <Card sx={{ width: "100%", borderRadius: 2, boxShadow: 3 }}>
       {/* Breadcrumb-style header bar, matches reference screenshot */}
-      <Box sx={{ bgcolor: "#0f9b8e", color: "#fff", px: 3, py: 1.5, borderRadius: "8px 8px 0 0" }}>
+      <Box sx={{ bgcolor: "#0f9b8e", color: "#fff", px: 3, py: 1.5, borderRadius: "8px 8px 0 0", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <Typography variant="subtitle2" sx={{ opacity: 0.9 }}>
           Lead &raquo; Add Enquiry
         </Typography>
@@ -745,21 +921,105 @@ function AddEnquiryForm({ onSaved, isChairman }) {
                             error={!!errors.contact_number || blocking.length > 0}
               helperText={errors.contact_number || "An active enquiry for this service already exists"}
             >
-              <TextField
-                variant="standard" fullWidth placeholder="Contact Number" sx={boxedFieldSx}
-                value={form.contact_number} onChange={set("contact_number")}
-                InputProps={{ disableUnderline: true }}
-              />
+              <Stack direction="row" spacing={1}>
+                <TextField
+                  select
+                  variant="standard"
+                  sx={{ minWidth: 80, ...boxedFieldSx }}
+                  value={form.contact_country_code}
+                  onChange={set("contact_country_code")}
+                  SelectProps={{ 
+                    displayEmpty: true,
+                    renderValue: (value) => {
+                      const country = COUNTRY_CODES.find(c => c.code === value);
+                      return country ? (
+                        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                          <img
+                            src={`https://flagcdn.com/w40/${country.flag}.png`}
+                            alt={country.country}
+                            style={{ width: 20, height: 14, borderRadius: 1, objectFit: "cover" }}
+                          />
+                          <span>{value}</span>
+                        </Box>
+                      ) : value;
+                    }
+                  }}
+                  InputProps={{ disableUnderline: true }}
+                >
+                  {COUNTRY_CODES.map((c) => (
+                    <MenuItem key={c.code} value={c.code}>
+                      <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+                        <img
+                          src={`https://flagcdn.com/w40/${c.flag}.png`}
+                          alt={c.country}
+                          style={{ width: 24, height: 16, borderRadius: 2, objectFit: "cover" }}
+                        />
+                        <Box>
+                          <Typography variant="body2" sx={{ fontWeight: 600, lineHeight: 1.2 }}>{c.country}</Typography>
+                          <Typography variant="caption" color="text.secondary" sx={{ lineHeight: 1 }}>{c.code}</Typography>
+                        </Box>
+                      </Box>
+                    </MenuItem>
+                  ))}
+                </TextField>
+                <TextField
+                  variant="standard" fullWidth placeholder="Contact Number" sx={boxedFieldSx}
+                  value={form.contact_number} onChange={set("contact_number")}
+                  InputProps={{ disableUnderline: true }}
+                />
+              </Stack>
             </BoxedField>
           </Grid>
 
           <Grid item xs={12} sm={6} md={4}>
             <BoxedField icon={<PhoneAndroidIcon fontSize="small" />} label="Alternate Contact Number">
-              <TextField
-                variant="standard" fullWidth placeholder="Alternate Contact Number" sx={boxedFieldSx}
-                value={form.alternate_contact_number} onChange={set("alternate_contact_number")}
-                InputProps={{ disableUnderline: true }}
-              />
+              <Stack direction="row" spacing={1}>
+                <TextField
+                  select
+                  variant="standard"
+                  sx={{ minWidth: 80, ...boxedFieldSx }}
+                  value={form.alternate_contact_country_code}
+                  onChange={set("alternate_contact_country_code")}
+                  SelectProps={{ 
+                    displayEmpty: true,
+                    renderValue: (value) => {
+                      const country = COUNTRY_CODES.find(c => c.code === value);
+                      return country ? (
+                        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                          <img
+                            src={`https://flagcdn.com/w40/${country.flag}.png`}
+                            alt={country.country}
+                            style={{ width: 20, height: 14, borderRadius: 1, objectFit: "cover" }}
+                          />
+                          <span>{value}</span>
+                        </Box>
+                      ) : value;
+                    }
+                  }}
+                  InputProps={{ disableUnderline: true }}
+                >
+                  {COUNTRY_CODES.map((c) => (
+                    <MenuItem key={c.code} value={c.code}>
+                      <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+                        <img
+                          src={`https://flagcdn.com/w40/${c.flag}.png`}
+                          alt={c.country}
+                          style={{ width: 24, height: 16, borderRadius: 2, objectFit: "cover" }}
+                        />
+                        <Box>
+                          <Typography variant="body2" sx={{ fontWeight: 600, lineHeight: 1.2 }}>{c.country}</Typography>
+                          <Typography variant="caption" color="text.secondary" sx={{ lineHeight: 1 }}>{c.code}</Typography>
+                        </Box>
+                      </Box>
+                    </MenuItem>
+                  ))}
+                </TextField>
+                <TextField
+                  variant="standard" fullWidth placeholder="Alternate Contact Number" sx={boxedFieldSx}
+                  value={form.alternate_contact_number} onChange={set("alternate_contact_number")}
+                  InputProps={{ disableUnderline: true }}
+                />
+              </Stack>
             </BoxedField>
           </Grid>
 
@@ -930,8 +1190,6 @@ function AssignEnquiryDialog({ open, onClose, selectedIds, onAssigned }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const BRANCHES = ["Hyderabad", "Bangalore"];
-
   useEffect(() => {
     if (!open) return;
     setBranch(""); setStaffId(""); setStaffList([]);
@@ -1007,7 +1265,7 @@ function AssignEnquiryDialog({ open, onClose, selectedIds, onAssigned }) {
                   }
                   renderValue={(v) => v || <em style={{ color: "#9aa4ae" }}>Select Branch</em>}
                 >
-                  {BRANCHES.map((b) => <MenuItem key={b} value={b}>{b}</MenuItem>)}
+                  {BRANCH_OPTIONS.map((b) => <MenuItem key={b} value={b}>{b}</MenuItem>)}
                 </Select>
               </FormControl>
             </Grid>
@@ -1229,7 +1487,7 @@ function NotesDialog({ open, onClose, lead, onSaved }) {
   );
 }
 // ── Departments tab — chairman assigns staff to each of the 5 departments ──
-function DepartmentsTab() {
+export function DepartmentsTab() {
   const [deptList, setDeptList] = useState([]);
   const [staffList, setStaffList] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -1351,6 +1609,18 @@ function PendingAssignmentTab() {
   const [notesLead, setNotesLead] = useState(null);
   const [selectedIds, setSelectedIds] = useState([]);   // NEW
   const [assignOpen, setAssignOpen] = useState(false);  // NEW
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(25);
+  const [colsAnchor, setColsAnchor] = useState(null);
+  const [listCols, setListCols] = useState(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem("vjc_pending_columns"));
+      return Array.isArray(v) ? v : DEFAULT_LIST_COLS;
+    } catch { return DEFAULT_LIST_COLS; }
+  });
+  const [followupOpen, setFollowupOpen] = useState(false);
+  const [followupLead, setFollowupLead] = useState(null);
+  const [drawerLead, setDrawerLead] = useState(null);
 
   const fetchPending = async () => {
     setLoading(true);
@@ -1378,11 +1648,103 @@ function PendingAssignmentTab() {
     );
   };
   const toggleSelectAll = () => {
-    setSelectedIds(selectedIds.length === leads.length ? [] : leads.map((l) => l.id));
+    const pageIds = leads.slice(page * rowsPerPage, (page + 1) * rowsPerPage).map((lead) => lead.id);
+    setSelectedIds((previous) =>
+      pageIds.every((id) => previous.includes(id))
+        ? previous.filter((id) => !pageIds.includes(id))
+        : [...new Set([...previous, ...pageIds])]
+    );
   };
 
   const openHistory = (lead) => {
     window.open(leadHistoryUrl(lead.id), "_blank");
+  };
+
+  const toggleListCol = (key) => setListCols((cur) => {
+    const next = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key];
+    try { localStorage.setItem("vjc_pending_columns", JSON.stringify(next)); } catch { /* private mode */ }
+    return next;
+  });
+
+  const resetListCols = () => {
+    setListCols(DEFAULT_LIST_COLS);
+    try { localStorage.removeItem("vjc_pending_columns"); } catch { /* ignore */ }
+  };
+
+  const handleStatusChange = async (leadId, newStatus) => {
+    // optimistic update
+    setLeads((prev) => prev.map((l) => (l.id === leadId ? { ...l, status: newStatus } : l)));
+    try {
+      await fetch(`${API}/leads/${leadId}/status`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", ...authHeader() },
+        body: JSON.stringify({ status: newStatus }),
+      });
+    } catch {
+      alert("❌ Failed to update status");
+      fetchPending();
+    }
+  };
+
+  const visibleCols = LIST_COLUMNS.filter((c) => c.required || listCols.includes(c.key));
+  const visibleLeads = leads.slice(page * rowsPerPage, (page + 1) * rowsPerPage);
+
+  const cellFor = (key, lead) => {
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    const due = lead.next_followup_date ? String(lead.next_followup_date).slice(0, 10) : "";
+    const fmtD = (v) => new Date(v).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata" });
+    switch (key) {
+      case "customer": return (
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+          <IconButton
+            size="small"
+            title="Followup / Appointment"
+            onClick={(e) => { e.stopPropagation(); setFollowupLead(lead); setFollowupOpen(true); }}
+            sx={{ bgcolor: "#28a745", color: "#fff", borderRadius: 1, "&:hover": { bgcolor: "#1e7e34" }, width: 28, height: 28 }}
+          >
+            <ShareIcon sx={{ fontSize: 16 }} />
+          </IconButton>
+          <Box sx={{ fontWeight: 600, color: "#174A85" }}>{lead.lead_name}</Box>
+        </Box>
+      );
+      case "mobile": return lead.contact_number || "—";
+      case "email": return lead.email || "—";
+      case "country": return (lead.interested_countries || []).join(", ") || "—";
+      case "service": return lead.service_type || "—";
+      case "source": return lead.source || "—";
+      case "owner": return lead.assigned_to_name || "Not assigned";
+      case "assigned_by": return lead.assigned_by_name || "—";
+      case "branch": return lead.branch || "—";
+      case "status": return (
+        <StatusSelect value={lead.status || ""} onChange={(e) => handleStatusChange(lead.id, e.target.value)} />
+      );
+      case "followup": return (
+        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+          <span>{due ? fmtD(due) : "—"}</span>
+          {due && due < today && <Chip size="small" label="! Overdue" sx={{ bgcolor: "#FDE8E7", color: "#9A1F18", fontWeight: 600 }} />}
+        </Stack>
+      );
+      case "feedback": return (
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1, maxWidth: 200, overflow: "hidden" }}>
+          <Typography sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {lead.latest_feedback || "—"}
+          </Typography>
+          {lead.latest_feedback && (
+            <IconButton
+              size="small"
+              onClick={(e) => { e.stopPropagation(); setDrawerLead(lead); }}
+              sx={{ opacity: 0, "&:hover": { opacity: 1 }, transition: "opacity 0.2s" }}
+            >
+              <VisibilityIcon fontSize="small" />
+            </IconButton>
+          )}
+        </Box>
+      );
+      case "sla": return <SlaCountdown deadline={lead.sla_deadline} status={lead.status} />;
+      case "created": return lead.created_at ? fmtD(lead.created_at) : "—";
+      case "updated": return lead.updated_at ? fmtD(lead.updated_at) : "—";
+      default: return "—";
+    }
   };
 
   if (loading) {
@@ -1391,146 +1753,192 @@ function PendingAssignmentTab() {
 
   return (
     <>
-    {/* NEW — manual Assign Enquiry action bar, same as View Enquiry tab */}
-    <Box sx={{ display: "flex", justifyContent: "flex-end", mb: 2 }}>
-      <Button
-        variant="outlined"
-        disabled={selectedIds.length === 0}
-        onClick={() => setAssignOpen(true)}
-      >
-        Assign Enquiry {selectedIds.length > 0 && `(${selectedIds.length})`}
-      </Button>
-    </Box>
-    <TableContainer
-      component={Paper}
-      elevation={0}
-      sx={{ borderRadius: 2, boxShadow: "none", border: "1px solid #e0e0e0" }}
-    >
-      <Table
-        size="small"
-        sx={{
-          tableLayout: "fixed",
-          borderCollapse: "separate",
-          borderSpacing: 0,
-          "& .MuiTableCell-root": {
-            borderRight: "1px solid #c4c4c4",
-            borderBottom: "1px solid #c4c4c4",
-          },
-          "& .MuiTableHead-root .MuiTableCell-root": { borderBottom: "none" },
-        }}
-      >
-                <TableHead sx={{ bgcolor: "#f5f5f5" }}>
-          <TableRow>
-            <TableCell padding="none" sx={{ width: 56, textAlign: "center" }}>
-              <Checkbox
-                checked={leads.length > 0 && selectedIds.length === leads.length}
-                onChange={toggleSelectAll}
-              />
-            </TableCell>
-            <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", width: 190 }}>Created - Updated</TableCell>
-            <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", width: 200 }}>Name</TableCell>
-            <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", width: 130 }}>Mobile</TableCell>
-            <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", width: 320 }}>Email</TableCell>
-            <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", width: 160 }}>Interested Country</TableCell>
-            <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", width: 140 }}>Service Type</TableCell>
-            <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", width: 120 }}>Source</TableCell>
-            <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", width: 160 }}>Status</TableCell>
-            <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", width: 160 }}>Department</TableCell>
-            <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", width: 230 }}>Review</TableCell>
-            <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", width: 180 }}>Branch</TableCell>
-            <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", width: 400 }}>Last Remark</TableCell>
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {leads.length === 0 && (
-            <TableRow>
-              <TableCell colSpan={13} align="center" sx={{ py: 4, color: "text.secondary" }}>
-                No pending leads — everything got assigned.
-              </TableCell>
-            </TableRow>
-          )}
-                    {leads.map((lead) => (
-            <TableRow key={lead.id}>
-              <TableCell padding="none" sx={{ textAlign: "center" }}>
-                <Checkbox
-                  checked={selectedIds.includes(lead.id)}
-                  onChange={() => toggleSelect(lead.id)}
+      <Box sx={{
+        display: "flex",
+        gap: 1.5,
+        mb: 2,
+        px: { xs: 1.5, md: 2 },
+        py: 1.5,
+        flexWrap: "wrap",
+        alignItems: "center",
+        justifyContent: "space-between",
+        bgcolor: "#fff",
+        border: "1px solid #e2e8f0",
+        borderRadius: 2,
+      }}>
+        <Box>
+          <Typography variant="subtitle1" fontWeight={700} sx={{ color: "#172b4d" }}>Pending assignment</Typography>
+          <Typography variant="body2" color="text.secondary">
+            Enquiries nobody was online to receive. They are assigned when a consultant comes online.
+          </Typography>
+        </Box>
+        <Stack direction="row" spacing={1} alignItems="center">
+          <Button
+            variant="contained"
+            disabled={selectedIds.length === 0}
+            onClick={() => setAssignOpen(true)}
+            sx={{ textTransform: "none", bgcolor: "#174A85", "&:hover": { bgcolor: "#123a6a" } }}
+          >
+            Assign enquiry{selectedIds.length > 0 ? ` (${selectedIds.length})` : ""}
+          </Button>
+          <Button
+            variant="outlined"
+            size="small"
+            aria-haspopup="true"
+            onClick={(e) => setColsAnchor(e.currentTarget)}
+            sx={{ minHeight: 40, px: 1.75, textTransform: "none", borderColor: "#cbd5e1", color: "#334155", bgcolor: "#fff" }}
+          >
+            Columns ({visibleCols.length})
+          </Button>
+          <Popover
+            open={!!colsAnchor}
+            anchorEl={colsAnchor}
+            onClose={() => setColsAnchor(null)}
+            anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
+          >
+            <Box sx={{ p: 2, display: "flex", flexDirection: "column", minWidth: 220 }}>
+              <Typography fontWeight={700} sx={{ mb: 0.5 }}>Show columns</Typography>
+              {LIST_COLUMNS.filter((c) => !c.required).map((c) => (
+                <FormControlLabel
+                  key={c.key}
+                  control={<Checkbox size="small" checked={listCols.includes(c.key)} onChange={() => toggleListCol(c.key)} />}
+                  label={c.label}
                 />
-              </TableCell>
-              <TableCell sx={{ lineHeight: 1.8 }}>
-                <Typography variant="body2">
-                  {lead.created_at
-                    ? new Date(lead.created_at).toLocaleString("en-GB", {
-                        day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true,
-                      })
-                    : "—"}
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  {lead.updated_at
-                    ? new Date(lead.updated_at).toLocaleString("en-GB", {
-                        day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true,
-                      })
-                    : "—"}
-                </Typography>
-              </TableCell>
-              <TableCell sx={{ whiteSpace: "nowrap" }}>{lead.lead_name}</TableCell>
-              <TableCell sx={{ whiteSpace: "nowrap" }}>{lead.contact_number}</TableCell>
-              <TableCell sx={{ whiteSpace: "nowrap" }}>{lead.email || "—"}</TableCell>
-              <TableCell>
-                {(lead.interested_countries || []).map((c) => (
-                  <Chip key={c} label={c} size="small" sx={{ mr: 0.5, mb: 0.5 }} />
-                ))}
-              </TableCell>
-              <TableCell>{lead.service_type || "—"}</TableCell>
-              <TableCell>{lead.source}</TableCell>
-              <TableCell>
-                <Chip label={lead.status || "New"} size="small" variant="outlined" />
-              </TableCell>
-              <TableCell>{lead.department_name || "—"}</TableCell>
-              <TableCell>
-                <Stack direction="row" spacing={0.5} alignItems="center">
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    startIcon={<HistoryIcon fontSize="small" />}
-                    onClick={() => openHistory(lead)}
-                    sx={{ textTransform: "none", height: 32, minWidth: "auto", px: 1, borderRadius: 1 }}
-                  >
-                    History
-                  </Button>
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    startIcon={<StickyNote2Icon fontSize="small" />}
-                    onClick={() => { setNotesLead(lead); setNotesOpen(true); }}
-                    sx={{ textTransform: "none", minWidth: "auto", px: 1, height: 32, borderRadius: 1 }}
-                  >
-                    Notes
-                  </Button>
-                </Stack>
-              </TableCell>
-              <TableCell>{lead.branch || "—"}</TableCell>
-              <TableCell>{lead.last_remark || "—"}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </TableContainer>
+              ))}
+              <Button size="small" onClick={resetListCols} sx={{ mt: 1, textTransform: "none", alignSelf: "flex-start" }}>Reset to default</Button>
+            </Box>
+          </Popover>
+        </Stack>
+      </Box>
 
-        <NotesDialog
-      open={notesOpen}
-      onClose={() => setNotesOpen(false)}
-      lead={notesLead}
-      onSaved={fetchPending}
-    />
+      {leads.length === 0 ? (
+        <Box sx={{ border: "1px dashed #9FB0C3", borderRadius: "10px", p: 3, textAlign: "center", bgcolor: "#fff" }}>
+          <Typography fontWeight={700}>No leads are waiting for assignment.</Typography>
+          <Typography variant="body2" sx={{ color: "#4F5F73" }}>
+            New enquiries appear here only when nobody is online to receive them.
+          </Typography>
+        </Box>
+      ) : (
+        <TableContainer component={Paper} elevation={0} sx={{ borderRadius: 2, border: "1px solid #DCE4EC", overflowX: "auto", bgcolor: "transparent", "& .MuiPaper-root": { bgcolor: "transparent !important" } }}>
+          <Table size="small" sx={{
+            "& .MuiTableCell-root": { borderBottom: "1px solid #E3EAF1", py: 1.25, px: 1.5, fontSize: 13.5, verticalAlign: "middle", bgcolor: "transparent !important" },
+            "& .MuiTableHead-root .MuiTableCell-root": { bgcolor: "#EDF2F7 !important", color: "#4F5F73", fontWeight: 700, fontSize: 12, whiteSpace: "nowrap" },
+            "& .MuiTableBody-root .MuiTableRow-root": { transition: "none" },
+            "& .MuiTableBody-root .MuiTableRow-root:hover": { bgcolor: "transparent !important" },
+            "& .MuiTableBody-root .MuiTableRow-root:hover .MuiTableCell-root": { bgcolor: "transparent !important" },
+          }}>
+            <TableHead>
+              <TableRow>
+                <TableCell padding="checkbox">
+                  <Checkbox
+                    checked={leads.length > 0 && selectedIds.length === leads.length}
+                    indeterminate={selectedIds.length > 0 && selectedIds.length < leads.length}
+                    onChange={toggleSelectAll}
+                    inputProps={{ "aria-label": "Select all leads" }}
+                  />
+                </TableCell>
+                {visibleCols.map((c) => <TableCell key={c.key}>{c.label}</TableCell>)}
+                <TableCell align="right">Open</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {visibleLeads.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={visibleCols.length + 2} align="center" sx={{ py: 4, color: "text.secondary" }}>
+                    No pending leads — everything got assigned.
+                  </TableCell>
+                </TableRow>
+              )}
+              {visibleLeads.map((lead) => (
+                <TableRow
+                  key={lead.id}
+                  onClick={() => setDrawerLead(lead)}
+                  sx={{
+                    cursor: "pointer",
+                    bgcolor: `${statusRowColor(lead.status)} !important`,
+                  }}
+                >
+                  <TableCell padding="checkbox" onClick={(e) => e.stopPropagation()} sx={{ bgcolor: "transparent !important" }}>
+                    <Checkbox
+                      checked={selectedIds.includes(lead.id)}
+                      onChange={() => toggleSelect(lead.id)}
+                      inputProps={{ "aria-label": `Select ${lead.lead_name}` }}
+                    />
+                  </TableCell>
+                  {visibleCols.map((c) => (
+                    <TableCell key={c.key} onClick={c.key === "status" ? (e) => e.stopPropagation() : undefined} sx={{ bgcolor: "transparent !important" }}>
+                      {cellFor(c.key, lead)}
+                    </TableCell>
+                  ))}
+                  <TableCell align="right" sx={{ bgcolor: "transparent !important" }}>
+                    <Button
+                      size="small" variant="contained"
+                      onClick={(e) => { e.stopPropagation(); setDrawerLead(lead); }}
+                      sx={{
+                        textTransform: "none",
+                        minHeight: 36,
+                        bgcolor: "#174A85 !important",
+                        color: "#fff !important",
+                        boxShadow: "none",
+                        "&:hover": { bgcolor: "#0f3a6e !important", boxShadow: "none" },
+                        "&:focus-visible": { boxShadow: "0 0 0 3px rgba(23, 74, 133, 0.25)" },
+                      }}
+                    >
+                      Open
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
 
-    {/* NEW — manual assignment, moves lead out of Pending once assigned */}
-    <AssignEnquiryDialog
-      open={assignOpen}
-      onClose={() => setAssignOpen(false)}
-      selectedIds={selectedIds}
-      onAssigned={() => { setSelectedIds([]); fetchPending(); }}
-    />
+      {!loading && leads.length > 0 && (
+        <TablePagination
+          component="div"
+          count={leads.length}
+          page={page}
+          onPageChange={(_, nextPage) => setPage(nextPage)}
+          rowsPerPage={rowsPerPage}
+          onRowsPerPageChange={(event) => {
+            setRowsPerPage(Number(event.target.value));
+            setPage(0);
+          }}
+          rowsPerPageOptions={[25, 50, 100]}
+          sx={{ mt: 1.25, border: "1px solid #e2e8f0", borderRadius: 2, bgcolor: "#fff", "& .MuiTablePagination-toolbar": { minHeight: 48, px: 1.5 }, "& .MuiTablePagination-selectLabel, & .MuiTablePagination-displayedRows": { color: "#64748b", fontSize: 13 } }}
+        />
+      )}
+
+      <NotesDialog
+        open={notesOpen}
+        onClose={() => setNotesOpen(false)}
+        lead={notesLead}
+        onSaved={fetchPending}
+      />
+
+      {/* NEW — manual assignment, moves lead out of Pending once assigned */}
+      <AssignEnquiryDialog
+        open={assignOpen}
+        onClose={() => setAssignOpen(false)}
+        selectedIds={selectedIds}
+        onAssigned={() => { setSelectedIds([]); fetchPending(); }}
+      />
+
+      <FollowupDialog
+        open={followupOpen}
+        onClose={() => setFollowupOpen(false)}
+        lead={followupLead}
+      />
+
+      <LeadDrawer
+        key={drawerLead?.id}
+        lead={drawerLead}
+        onClose={() => setDrawerLead(null)}
+        onFollowup={(l) => { setFollowupLead(l); setFollowupOpen(true); }}
+        onNotes={(l) => { setNotesLead(l); setNotesOpen(true); }}
+        onChanged={fetchPending}
+      />
     </>
   );
 }
@@ -2017,7 +2425,10 @@ function FollowupDialog({ open, onClose, lead }) {
     if (!doneRemark.trim()) { alert("Remarks are required"); return; }
     setDoneSaving(true);
     try {
-      const res = await fetch(`${API}/leads/followups/${doneId}/done`, {
+      const completionUrl = doneId.source === "reminder"
+        ? `${API}/leads/reminders/${doneId.id}/dismiss`
+        : `${API}/leads/followups/${doneId.id}/done`;
+      const res = await fetch(completionUrl, {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...authHeader() },
         body: JSON.stringify({ remark: doneRemark.trim() }),
@@ -2045,8 +2456,12 @@ function FollowupDialog({ open, onClose, lead }) {
   const totalPages = Math.max(1, Math.ceil(followups.length / FU_PAGE_SIZE));
   const pageRows = followups.slice((page - 1) * FU_PAGE_SIZE, page * FU_PAGE_SIZE);
 
-  // 30-minute slots, saved as "HH:MM" (same format as before)
-  const timeSlots = Array.from({ length: 48 }, (_, i) => `${pad2(Math.floor(i / 2))}:${i % 2 ? "30" : "00"}`);
+  // 30-minute slots for business hours (9 AM to 8 PM), saved as "HH:MM"
+  const timeSlots = Array.from({ length: 22 }, (_, i) => {
+    const hour = 9 + Math.floor(i / 2);
+    const minute = i % 2 ? "30" : "00";
+    return `${pad2(hour)}:${minute}`;
+  });
   // all countries, plus the lead's own value if it is not in the list (e.g. "Canada PR")
   const countryOptions = country && !COUNTRIES.includes(country) ? [country, ...COUNTRIES] : COUNTRIES;
 
@@ -2203,7 +2618,7 @@ function FollowupDialog({ open, onClose, lead }) {
                 <TableRow><TableCell colSpan={7} align="center" sx={{ py: 3, color: "text.secondary" }}>No followups yet.</TableCell></TableRow>
               )}
               {!loading && pageRows.map((f, i) => (
-                <TableRow key={f.id} sx={f.done ? { bgcolor: "#5cb85c" } : undefined}>
+                <TableRow key={`${f.source || "followup"}-${f.id}`} sx={f.done ? { bgcolor: "#5cb85c" } : undefined}>
                   <TableCell>{(page - 1) * FU_PAGE_SIZE + i + 1}</TableCell>
                                     <TableCell>
                     {f.done ? (
@@ -2213,7 +2628,7 @@ function FollowupDialog({ open, onClose, lead }) {
                     ) : (
                       <IconButton
                         size="small"
-                        onClick={() => { setDoneId(f.id); setDoneRemark(""); }}
+                        onClick={() => { setDoneId({ id: f.id, source: f.source || "followup" }); setDoneRemark(""); }}
                         title="Mark as done"
                         sx={{ width: 34, height: 34, bgcolor: FU_HEADER, color: "#fff", borderRadius: 1, "&:hover": { bgcolor: "#0c7d72" } }}
                       >
@@ -2377,12 +2792,12 @@ function FollowupCalendarDialog({ open, onClose }) {
       onClick={() => openEvent(e)}
       title={`${e.lead_name}${e.remark ? " – " + e.remark : ""}`}
       sx={{
-        bgcolor: FU_CAL, color: "#fff", borderRadius: 0.5, px: 1, py: 0.5, mb: 0.5,
+        bgcolor: e.done ? "#7b8794" : FU_CAL, color: "#fff", borderRadius: 0.5, px: 1, py: 0.5, mb: 0.5,
         fontSize: 13, cursor: "pointer", whiteSpace: "nowrap", overflow: "hidden",
-        textOverflow: "ellipsis", "&:hover": { opacity: 0.9 },
+        textOverflow: "ellipsis", opacity: e.done ? 0.78 : 1, "&:hover": { opacity: 0.9 },
       }}
     >
-      <b>{fmtTime12(e.time, true)}</b> {e.lead_name}{extra}
+      <b>{fmtTime12(e.time, true)}</b> {e.lead_name}{e.done ? " · Completed" : ""}{extra}
     </Box>
   );
 
@@ -2530,19 +2945,67 @@ function FollowupCalendarDialog({ open, onClose }) {
   );
 }
 // ── NEW: Dead Enquiry tab — all leads with status "Dead" ─────────────────
-function DeadEnquiryTab() {
+function DeadEnquiryTab({ filters, setFilters, search, setSearch, filtersOpen, setFiltersOpen }) {
+  const currentUser = getCurrentUser();
+  const isChairman = currentUser.role === "chairman" || currentUser.role === "mis-executive";
   const [leads, setLeads] = useState([]);
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(50);
+  const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
+  const [exporting, setExporting] = useState(false);
   const [fuOpen, setFuOpen] = useState(false);
   const [fuLead, setFuLead] = useState(null);
   const [notesOpen, setNotesOpen] = useState(false);
   const [notesLead, setNotesLead] = useState(null);
+  const [drawerLead, setDrawerLead] = useState(null);
+  const [selectedDeadIds, setSelectedDeadIds] = useState([]);
+  const [assignOpen, setAssignOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isChairman) return;
+    fetch(`${API}/auth/employees`, { headers: authHeader() })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.success) setEmployees(data.employees || []);
+      })
+      .catch(() => {});
+  }, [isChairman]);
+
+  const employeeOptions = employees.length
+    ? employees
+    : [...new Map(leads.filter((lead) => lead.assigned_to != null).map((lead) => [
+        String(lead.assigned_to),
+        { id: lead.assigned_to, name: lead.assigned_to_name || `Employee ${lead.assigned_to}` },
+      ])).values()];
+
+  const buildDeadParams = (includeSearch = false) => {
+    const params = new URLSearchParams({ status: "Dead", includeHistory: "true" });
+    if (filters.dateMode === "range" && filters.startDate && filters.endDate) {
+      params.set("dateFrom", filters.startDate);
+      params.set("dateTo", filters.endDate);
+    } else if (filters.dateMode === "month" && filters.month) {
+      params.set("month", filters.month);
+    }
+    filters.employees.forEach((employeeId) => params.append("employees", employeeId));
+    if (filters.serviceCategory) params.set("serviceCategory", filters.serviceCategory);
+    if (filters.followup && (filters.followup !== "date" || filters.followupDate)) {
+      params.set("followup", filters.followup);
+    }
+    if (filters.followup === "date" && filters.followupDate) {
+      params.set("followupDate", filters.followupDate);
+    }
+    if (filters.branch) params.set("branch", filters.branch);
+    if (filters.source) params.set("source", filters.source);
+    if (filters.department) params.set("department", filters.department);
+    if (includeSearch && search.trim()) params.set("keyword", search.trim());
+    return params;
+  };
 
   const fetchDead = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`${API}/leads?status=Dead`, { headers: authHeader() });
+      const res = await fetch(`${API}/leads?${buildDeadParams()}`, { headers: authHeader() });
       const data = await res.json();
       if (data.success) setLeads(data.leads || []);
     } catch {
@@ -2552,20 +3015,115 @@ function DeadEnquiryTab() {
     }
   };
 
-  useEffect(() => { fetchDead(); }, []);
+  useEffect(() => { setPage(0); }, [filters, search]);
+  useEffect(() => { fetchDead(); }, [filters]);
+  useEffect(() => { setSelectedDeadIds([]); }, [filters, search]);
+
+  const downloadDeadExcel = async () => {
+    setExporting(true);
+    try {
+      const params = buildDeadParams(true);
+      params.set("includeHistory", "true");
+      const response = await fetch(`${API}/leads?${params}`, { headers: authHeader() });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.message || "Failed to fetch Dead Enquiries");
+      const rows = data.leads || [];
+      if (!rows.length) {
+        alert("There are no Dead Enquiries matching these filters.");
+        return;
+      }
+      const { default: ExcelJS } = await import("exceljs");
+      const headers = [
+        "id", "lead_name", "contact_number", "alternate_contact_number", "email",
+        "gender", "source", "education_qualification", "work_experience",
+        "work_description", "interested_countries", "service_type", "status",
+        "branch", "created_at", "updated_at", "assigned_at",
+        "last_remark", "latest_feedback", "followup_history",
+        "scheduled_followup_history", "created_by_name",
+        "assigned_by_name", "assigned_to_name",
+      ];
+      const workbook = new ExcelJS.Workbook();
+      const worksheet = workbook.addWorksheet("Dead Enquiries", { views: [{ state: "frozen", ySplit: 1 }] });
+      worksheet.addRow(headers);
+      rows.forEach((lead) => {
+        const row = worksheet.addRow(headers.map((header) => {
+          const value = lead[header];
+          if (["created_at", "updated_at", "assigned_at"].includes(header)) return formatExportDateTime(value);
+          return value == null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
+        }));
+        ["followup_history", "scheduled_followup_history"].forEach((header) => {
+          row.getCell(headers.indexOf(header) + 1).alignment = { vertical: "top", wrapText: true };
+        });
+      });
+      worksheet.getRow(1).font = { bold: true };
+      worksheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: headers.length } };
+      worksheet.columns = headers.map((header) => ({
+        header,
+        key: header,
+        width: ["followup_history", "scheduled_followup_history"].includes(header)
+          ? 50
+          : Math.min(Math.max(header.length + 2, 14), 30),
+      }));
+      const blob = new Blob([await workbook.xlsx.writeBuffer()], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = "dead_enquiries.xlsx";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch (err) {
+      console.error("Dead Enquiries Excel download error:", err);
+      alert(err.message || "Failed to download Dead Enquiries.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const downloadDeadCsv = async () => {
+    setExporting(true);
+    try {
+      const response = await fetch(`${API}/csv/leads?${buildDeadParams(true)}`, { headers: authHeader() });
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.message || "Failed to download the CSV file");
+      }
+      const blob = await response.blob();
+      if (!blob.size) {
+        alert("There are no Dead Enquiries matching these filters.");
+        return;
+      }
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = "dead_enquiries.csv";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch (err) {
+      console.error("Dead Enquiries CSV download error:", err);
+      alert(err.message || "Failed to download Dead Enquiries CSV.");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   // changing status away from Dead sends the lead back to View Enquiry
   const changeStatus = async (leadId, newStatus) => {
     if (newStatus === "Dead") return;
-    setLeads((prev) => prev.filter((l) => l.id !== leadId));
+    setLeads((prev) => prev.map((l) => (l.id === leadId ? { ...l, status: newStatus } : l)));
     try {
-      await fetch(`${API}/leads/${leadId}/status`, {
+      const res = await fetch(`${API}/leads/${leadId}/status`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...authHeader() },
         body: JSON.stringify({ status: newStatus }),
       });
-    } catch {
-      alert("❌ Failed to update status");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) throw new Error(data.message || "Failed");
+    } catch (err) {
+      alert("❌ " + (err.message || "Failed to update status"));
       fetchDead();
     }
   };
@@ -2579,16 +3137,45 @@ function DeadEnquiryTab() {
       l.contact_number?.toLowerCase().includes(q)
     );
   });
+  const visibleDeadLeads = shown.slice(page * rowsPerPage, (page + 1) * rowsPerPage);
+
+  const toggleDeadLead = (id) => {
+    setSelectedDeadIds((previous) =>
+      previous.includes(id) ? previous.filter((selectedId) => selectedId !== id) : [...previous, id]
+    );
+  };
+
+  const toggleSelectAllDeadLeads = () => {
+    const pageIds = visibleDeadLeads.map((lead) => lead.id);
+    setSelectedDeadIds((previous) =>
+      pageIds.length > 0 && pageIds.every((id) => previous.includes(id))
+        ? previous.filter((id) => !pageIds.includes(id))
+        : [...new Set([...previous, ...pageIds])]
+    );
+  };
 
   return (
     <>
-      <Box sx={{ display: "flex", gap: 2, mb: 2, alignItems: "center", flexWrap: "wrap" }}>
+      <Box sx={{
+        display: "flex",
+        gap: 1.5,
+        mb: 2,
+        px: { xs: 1.5, md: 2 },
+        py: 1.5,
+        flexWrap: "wrap",
+        alignItems: "center",
+        justifyContent: "space-between",
+        bgcolor: "#fff",
+        border: "1px solid #e2e8f0",
+        borderRadius: 2,
+      }}>
+        <Box sx={{ display: "flex", gap: 1.25, flex: "1 1 auto", flexWrap: "wrap", alignItems: "center" }}>
         <TextField
           size="small"
           placeholder="Search Name / Email / Mobile"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          sx={{ width: 260 }}
+          sx={{ width: { xs: "100%", sm: 300 }, maxWidth: "100%", bgcolor: "#fff" }}
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">
@@ -2597,95 +3184,253 @@ function DeadEnquiryTab() {
             ),
           }}
         />
-        <Typography variant="body2" color="text.secondary" sx={{ ml: "auto" }}>
-          Total Number of Records - {shown.length}
-        </Typography>
+
+        <Button
+          variant="outlined"
+          size="small"
+          startIcon={<FilterListIcon />}
+          aria-expanded={filtersOpen}
+          onClick={() => setFiltersOpen((open) => !open)}
+          sx={{
+            minHeight: 40,
+            px: 1.75,
+            textTransform: "none",
+            borderColor: filtersOpen ? "#0f9b8e" : "#cbd5e1",
+            color: filtersOpen ? "#087f75" : "#334155",
+            bgcolor: filtersOpen ? "#effaf8" : "#fff",
+          }}
+        >
+          {filtersOpen ? "Hide filters" : "Filters"}
+        </Button>
+        {isChairman && (
+          <Button
+            variant="contained"
+            size="small"
+            startIcon={<AssignmentIndIcon fontSize="small" />}
+            disabled={selectedDeadIds.length === 0}
+            title={selectedDeadIds.length ? "Assign selected dead leads" : "Select dead leads to assign"}
+            onClick={() => setAssignOpen(true)}
+            sx={{
+              minHeight: 40,
+              px: 1.75,
+              textTransform: "none",
+              fontWeight: 600,
+              bgcolor: "#174A85",
+              "&:hover": { bgcolor: "#0f3a6e" },
+              "&.Mui-disabled": { bgcolor: "#e2e8f0", color: "#64748b" },
+            }}
+          >
+            Assign Enquiry{selectedDeadIds.length > 0 ? ` (${selectedDeadIds.length})` : ""}
+          </Button>
+        )}
+        </Box>
+
+        {!loading && (
+          <TablePagination
+            component="div"
+            count={shown.length}
+            page={page}
+            onPageChange={(_, nextPage) => setPage(nextPage)}
+            rowsPerPage={rowsPerPage}
+            onRowsPerPageChange={(event) => {
+              setRowsPerPage(Number(event.target.value));
+              setPage(0);
+            }}
+            rowsPerPageOptions={[25, 50, 100]}
+            sx={{
+              ml: "auto",
+              width: { xs: "100%", lg: "auto" },
+              border: 0,
+              flex: "0 0 auto",
+              "& .MuiTablePagination-toolbar": { minHeight: 40, p: 0, justifyContent: { xs: "space-between", lg: "flex-end" } },
+              "& .MuiTablePagination-selectLabel, & .MuiTablePagination-displayedRows": { color: "#64748b", fontSize: 12, m: 0 },
+              "& .MuiTablePagination-actions": { ml: 0.5 },
+            }}
+          />
+        )}
       </Box>
+
+      {filtersOpen && (
+        <Box sx={{ mb: 2, p: { xs: 2, md: 2.5 }, border: "1px solid #e2e8f0", borderRadius: 2, bgcolor: "#fff", boxShadow: "0 2px 8px rgba(15, 23, 42, 0.04)" }}>
+          <LeadFiltersForm
+            filters={filters}
+            onChange={setFilters}
+            employeeOptions={employeeOptions}
+            isChairman={isChairman}
+            showClear
+            fixedDead
+          />
+        </Box>
+      )}
 
       {loading ? (
         <Box sx={{ display: "flex", justifyContent: "center", py: 6 }}><CircularProgress /></Box>
       ) : (
-        <TableContainer component={Paper} elevation={0} sx={{ borderRadius: 2, boxShadow: "none", border: "1px solid #e0e0e0" }}>
+        <TableContainer component={Paper} elevation={0} sx={{ borderRadius: "10px", boxShadow: "none", border: "1px solid #DCE4EC", overflow: "auto", maxHeight: "calc(100vh - 300px)", minHeight: 200 }}>
           <Table
             size="small"
             sx={{
-              minWidth: 1500,
-              "& .MuiTableCell-root": { borderRight: "1px solid #c4c4c4", borderBottom: "1px solid #c4c4c4" },
+              width: "100%",
+              minWidth: 1180,
+              tableLayout: "fixed",
+              borderCollapse: "separate",
+              borderSpacing: 0,
+              "& .MuiTableCell-root": { borderBottom: "1px solid #E3EAF1", borderRight: "none", py: 1.25, bgcolor: "transparent" },
+              "& .MuiTableCell-head": { borderBottom: "1px solid #DCE4EC", position: "sticky", top: 0, zIndex: 2 },
             }}
           >
-            <TableHead sx={{ bgcolor: "#f5f5f5" }}>
+            <colgroup>
+              <col style={{ width: "4%" }} />
+              <col style={{ width: "15%" }} />
+              <col style={{ width: "11%" }} />
+              <col style={{ width: "13%" }} />
+              <col style={{ width: "12%" }} />
+              <col style={{ width: "20%" }} />
+              <col style={{ width: "6%" }} />
+              <col style={{ width: "12%" }} />
+              <col style={{ width: "7%" }} />
+            </colgroup>
+            <TableHead>
               <TableRow>
-                {["Action", "Created - Updated", "Name", "Mobile", "Email", "Service Type", "Interested Country", "Assigned To", "Status", "Review", "Last Remark"].map((h) => (
-                  <TableCell key={h} sx={{ fontWeight: 700, whiteSpace: "nowrap", fontSize: "0.75rem", padding: "8px 12px" }}>{h}</TableCell>
+                <TableCell padding="checkbox" sx={{ bgcolor: "#EDF2F7" }}>
+                  <Checkbox
+                    size="small"
+                    checked={visibleDeadLeads.length > 0 && visibleDeadLeads.every((lead) => selectedDeadIds.includes(lead.id))}
+                    indeterminate={visibleDeadLeads.some((lead) => selectedDeadIds.includes(lead.id)) && !visibleDeadLeads.every((lead) => selectedDeadIds.includes(lead.id))}
+                    onChange={toggleSelectAllDeadLeads}
+                    inputProps={{ "aria-label": "Select all visible dead leads" }}
+                  />
+                </TableCell>
+                {["Customer / service", "Destination", "Previous owner", "Status", "Dead reason", "Attempts", "Recycle eligibility", "Next action"].map((h) => (
+                  <TableCell key={h} sx={{ fontWeight: 700, whiteSpace: "nowrap", fontSize: 12, color: "#4F5F73", bgcolor: "#EDF2F7" }}>{h}</TableCell>
                 ))}
               </TableRow>
             </TableHead>
             <TableBody>
               {shown.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={11} align="center" sx={{ py: 4, color: "text.secondary" }}>
+                  <TableCell colSpan={9} align="center" sx={{ py: 4, color: "text.secondary" }}>
                     No dead enquiries.
                   </TableCell>
                 </TableRow>
               )}
-              {shown.map((lead) => (
-                <TableRow key={lead.id} sx={{ bgcolor: statusRowColor("Dead") }}>
-                  <TableCell align="center">
-                    <IconButton
+              {visibleDeadLeads.map((lead) => {
+                const countries = lead.interested_countries || [];
+                const destination = countries.length
+                  ? countries.join(", ")
+                  : `Unknown · legacy "${lead.service_type || "—"}"`;
+                return (
+                <TableRow
+                  key={lead.id}
+                  sx={{
+                    bgcolor: statusRowColor(lead.status),
+                    "& td": { borderTop: "1px solid #E3EAF1", py: 1.5, bgcolor: "transparent" },
+                    "&:hover": { filter: "brightness(0.95)" },
+                  }}
+                >
+                  <TableCell padding="checkbox">
+                    <Checkbox
                       size="small"
-                      title="Followup / Appointment (see reason)"
-                      onClick={() => { setFuLead(lead); setFuOpen(true); }}
-                      sx={{ bgcolor: "#28a745", color: "#fff", borderRadius: 1, "&:hover": { bgcolor: "#1e7e34" } }}
-                    >
-                      <ShareIcon fontSize="small" />
-                    </IconButton>
-                  </TableCell>
-                  <TableCell sx={{ lineHeight: 1.8, whiteSpace: "nowrap" }}>
-                    <Typography variant="body2">{fmtDateTime(lead.created_at)}</Typography>
-                    <Typography variant="body2" color="text.secondary">{fmtDateTime(lead.updated_at)}</Typography>
-                  </TableCell>
-                  <TableCell sx={{ whiteSpace: "nowrap" }}>{lead.lead_name}</TableCell>
-                  <TableCell sx={{ whiteSpace: "nowrap" }}>{lead.contact_number}</TableCell>
-                  <TableCell sx={{ whiteSpace: "nowrap" }}>{lead.email || "—"}</TableCell>
-                  <TableCell>{lead.service_type || "—"}</TableCell>
-                  <TableCell>
-                    {(lead.interested_countries || []).map((c) => (
-                      <Chip key={c} label={c} size="small" sx={{ mr: 0.5, mb: 0.5 }} />
-                    ))}
-                  </TableCell>
-                  <TableCell>{lead.assigned_to_name || "Not Assigned"}</TableCell>
-                  <TableCell>
-                    <TextField
-                      select size="small" value="Dead"
-                      onChange={(e) => changeStatus(lead.id, e.target.value)}
-                      sx={statusSelectSx("Dead")}
-                    >
-                      {STATUS_OPTIONS.map((s) => <MenuItem key={s} value={s}>{s}</MenuItem>)}
-                    </TextField>
+                      checked={selectedDeadIds.includes(lead.id)}
+                      onChange={() => toggleDeadLead(lead.id)}
+                      inputProps={{ "aria-label": `Select ${lead.lead_name}` }}
+                    />
                   </TableCell>
                   <TableCell>
-                    <Stack direction="row" spacing={0.5}>
-                      <Button
-                        size="small" variant="outlined"
-                        startIcon={<HistoryIcon fontSize="small" />}
-                        onClick={() => window.open(leadHistoryUrl(lead.id), "_blank")}
-                        sx={{ textTransform: "none", height: 32, minWidth: "auto", px: 1, borderRadius: 1 }}
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                      <IconButton
+                        size="small"
+                        title="Followup / Appointment (see reason)"
+                        onClick={() => { setFuLead(lead); setFuOpen(true); }}
+                        sx={{ bgcolor: "#28a745", color: "#fff", borderRadius: 1, width: 30, height: 30, "&:hover": { bgcolor: "#1e7e34" } }}
                       >
-                        History
-                      </Button>
-                      <Button
-                        size="small" variant="outlined"
-                        startIcon={<StickyNote2Icon fontSize="small" />}
-                        onClick={() => { setNotesLead(lead); setNotesOpen(true); }}
-                        sx={{ textTransform: "none", height: 32, minWidth: "auto", px: 1, borderRadius: 1 }}
-                      >
-                        Notes
-                      </Button>
-                    </Stack>
+                        <ShareIcon sx={{ fontSize: 16 }} />
+                      </IconButton>
+                      <Box>
+                        <Typography sx={{ fontWeight: 700, fontSize: 14 }}>{lead.lead_name}</Typography>
+                        <Typography sx={{ fontSize: 12, color: "#4F5F73" }}>{lead.service_type || "—"}</Typography>
+                      </Box>
+                    </Box>
                   </TableCell>
-                  <TableCell sx={{ minWidth: 300 }}>{lead.last_remark || "—"}</TableCell>
+                  <TableCell sx={{ fontSize: 14 }}>{destination}</TableCell>
+                  <TableCell sx={{ fontSize: 14 }}>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, minWidth: 0 }}>
+                      <Typography sx={{ flex: 1, minWidth: 0, fontSize: 14, overflowWrap: "anywhere" }}>
+                        {lead.assigned_to_name || "[owner]"}
+                      </Typography>
+                      {isChairman && (
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          title={`${lead.assigned_to_name ? "Reassign" : "Assign"} ${lead.lead_name}`}
+                          aria-label={`${lead.assigned_to_name ? "Reassign" : "Assign"} ${lead.lead_name}`}
+                          onClick={() => {
+                            setSelectedDeadIds([lead.id]);
+                            setAssignOpen(true);
+                          }}
+                          sx={{
+                            minWidth: "auto",
+                            flexShrink: 0,
+                            px: 0.75,
+                            py: 0.25,
+                            borderColor: "#B7C9DF",
+                            borderRadius: 1.5,
+                            color: "#174A85",
+                            fontSize: 11,
+                            fontWeight: 600,
+                            lineHeight: 1.4,
+                            textTransform: "none",
+                            whiteSpace: "nowrap",
+                            "&:hover": { borderColor: "#174A85", bgcolor: "#EAF2FB" },
+                          }}
+                        >
+                          {lead.assigned_to_name ? "Reassign" : "Assign"}
+                        </Button>
+                      )}
+                    </Box>
+                  </TableCell>
+                  <TableCell>
+                    <StatusSelect value="Dead" onChange={(e) => changeStatus(lead.id, e.target.value)} />
+                  </TableCell>
+                  <TableCell sx={{ fontSize: 13, minWidth: 0, overflowWrap: "anywhere" }}>
+                    <Box>
+                      <Typography sx={{ fontWeight: 600, color: "#174A85" }}>
+                        {lead.latest_feedback || lead.last_remark || "—"}
+                      </Typography>
+                      {lead.latest_feedback && lead.last_remark && lead.last_remark !== lead.latest_feedback && (
+                        <Typography sx={{ fontSize: 12, color: "#4F5F73" }}>{lead.last_remark}</Typography>
+                      )}
+                      {!!lead.notes_count && (
+                        <Typography sx={{ fontSize: 11, color: "#0f9b8e" }}>{lead.notes_count} note{lead.notes_count > 1 ? "s" : ""}</Typography>
+                      )}
+                    </Box>
+                  </TableCell>
+                  <TableCell sx={{ fontSize: 14 }}>{lead.attempts ?? lead.followup_count ?? "—"}</TableCell>
+                  <TableCell sx={{ fontSize: 14 }}>{lead.recycle_eligibility || "[eligible / waiting / blocked]"}</TableCell>
+                  <TableCell>
+                    <Button
+                      size="small" variant="contained"
+                      onClick={() => setDrawerLead(lead)}
+                      sx={{
+                        textTransform: "none",
+                        height: 32,
+                        minWidth: "auto",
+                        px: 1.5,
+                        borderRadius: 1,
+                        fontSize: 12,
+                        bgcolor: "#174A85 !important",
+                        color: "#fff !important",
+                        boxShadow: "none",
+                        "&:hover": { bgcolor: "#0f3a6e !important", boxShadow: "none" },
+                        "&:focus-visible": { boxShadow: "0 0 0 3px rgba(23, 74, 133, 0.25)" },
+                      }}
+                    >
+                      Open
+                    </Button>
+                  </TableCell>
                 </TableRow>
-              ))}
+                );
+              })}
             </TableBody>
           </Table>
         </TableContainer>
@@ -2693,7 +3438,206 @@ function DeadEnquiryTab() {
 
       <FollowupDialog open={fuOpen} onClose={() => setFuOpen(false)} lead={fuLead} />
       <NotesDialog open={notesOpen} onClose={() => setNotesOpen(false)} lead={notesLead} onSaved={fetchDead} />
+      <AssignEnquiryDialog
+        open={assignOpen}
+        onClose={() => setAssignOpen(false)}
+        selectedIds={selectedDeadIds}
+        onAssigned={() => {
+          setAssignOpen(false);
+          setSelectedDeadIds([]);
+          fetchDead();
+        }}
+      />
+      <LeadDrawer
+        key={drawerLead?.id}
+        lead={drawerLead}
+        onClose={() => setDrawerLead(null)}
+        onFollowup={(l) => { setFuLead(l); setFuOpen(true); }}
+        onNotes={(l) => { setNotesLead(l); setNotesOpen(true); }}
+      />
     </>
+  );
+}
+
+function LeadFiltersForm({ filters, onChange, employeeOptions, isChairman, search, onSearchChange, showClear, showSearch = false, includeDead = false, fixedDead = false }) {
+  const setField = (field) => (event) => onChange((prev) => ({ ...prev, [field]: event.target.value }));
+  const clearFilters = () => onChange({
+    dateMode: "all",
+    startDate: "",
+    endDate: "",
+    month: new Date().toISOString().slice(0, 7),
+    statuses: [],
+    employees: [],
+    serviceCategory: "",
+    followup: "",
+    followupDate: "",
+    branch: "",
+    source: "",
+    department: "",
+  });
+
+  return (
+    <Box sx={{ display: "grid", gap: 2 }}>
+      <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 2, flexWrap: "wrap" }}>
+        <Box>
+          <Typography variant="subtitle1" sx={{ fontWeight: 700, color: "#1e293b" }}>
+            Filter enquiries
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            Narrow results using any combination of the filters below.
+          </Typography>
+        </Box>
+        {showClear && (
+          <Button size="small" onClick={clearFilters} sx={{ fontWeight: 600, textTransform: "none" }}>
+            Clear filters
+          </Button>
+        )}
+      </Box>
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))", lg: "repeat(3, minmax(0, 1fr))" },
+          gap: 1.5,
+          "& .MuiOutlinedInput-root": { borderRadius: 1.5, bgcolor: "#fff" },
+          "& .MuiFormLabel-root": { color: "#64748b" },
+        }}
+      >
+      {showSearch && (
+        <TextField
+          size="small"
+          label="Search leads"
+          placeholder="Name / Email / Mobile"
+          value={search}
+          onChange={(event) => onSearchChange(event.target.value)}
+        />
+      )}
+      <FormControl size="small" fullWidth>
+        <InputLabel id="lead-date-mode-label">Created</InputLabel>
+        <Select labelId="lead-date-mode-label" label="Created" value={filters.dateMode} onChange={setField("dateMode")}>
+          <MenuItem value="all">All dates</MenuItem>
+          <MenuItem value="range">Date range</MenuItem>
+          <MenuItem value="month">Month</MenuItem>
+        </Select>
+      </FormControl>
+      {filters.dateMode === "range" && (
+        <>
+          <Box>
+            <Typography variant="caption" display="block">Start Date</Typography>
+            <TextField
+              fullWidth
+              size="small"
+              type="date"
+              inputProps={{ "aria-label": "Start Date" }}
+              value={filters.startDate}
+              onChange={setField("startDate")}
+            />
+          </Box>
+          <Box>
+            <Typography variant="caption" display="block">End Date</Typography>
+            <TextField
+              fullWidth
+              size="small"
+              type="date"
+              inputProps={{ "aria-label": "End Date" }}
+              value={filters.endDate}
+              onChange={setField("endDate")}
+            />
+          </Box>
+        </>
+      )}
+      {filters.dateMode === "month" && (
+        <Box>
+          <Typography variant="caption" display="block">Month</Typography>
+          <TextField
+            fullWidth
+            size="small"
+            type="month"
+            inputProps={{ "aria-label": "Month" }}
+            value={filters.month}
+            onChange={setField("month")}
+          />
+        </Box>
+      )}
+      <TextField select size="small" label="Branch" value={filters.branch} onChange={setField("branch")}>
+        <MenuItem value="">All branches</MenuItem>
+        {BRANCH_OPTIONS.map((branch) => <MenuItem key={branch} value={branch}>{branch}</MenuItem>)}
+      </TextField>
+      <TextField select size="small" label="Source" value={filters.source} onChange={setField("source")}>
+        <MenuItem value="">All sources</MenuItem>
+        {SOURCES.map((source) => <MenuItem key={source} value={source}>{source}</MenuItem>)}
+      </TextField>
+      <TextField select size="small" label="Department" value={filters.department} onChange={setField("department")}>
+        <MenuItem value="">All departments</MenuItem>
+        {DEPARTMENTS.map(({ label }) => <MenuItem key={label} value={label}>{label}</MenuItem>)}
+      </TextField>
+      {fixedDead ? (
+        <TextField size="small" label="Status" value="Dead" disabled />
+      ) : (
+        <FormControl size="small" fullWidth>
+          <InputLabel id="lead-status-filter-label">Statuses</InputLabel>
+          <Select
+            multiple
+            labelId="lead-status-filter-label"
+            label="Statuses"
+            value={filters.statuses}
+            onChange={setField("statuses")}
+            renderValue={(selected) => selected.length ? selected.join(", ") : "All statuses"}
+          >
+            {STATUS_OPTIONS.filter((status) => includeDead || status !== "Dead").map((status) => (
+              <MenuItem key={status} value={status}>
+                <Checkbox checked={filters.statuses.includes(status)} />
+                {status}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+      )}
+      {isChairman && (
+        <FormControl size="small" fullWidth>
+          <InputLabel id="lead-employee-filter-label">Employees</InputLabel>
+          <Select
+            multiple
+            labelId="lead-employee-filter-label"
+            label="Employees"
+            value={filters.employees}
+            onChange={setField("employees")}
+            renderValue={(selected) => selected.length ? `${selected.length} selected` : "All employees"}
+          >
+            {employeeOptions.map((employee) => (
+              <MenuItem key={employee.id} value={String(employee.id)}>
+                <Checkbox checked={filters.employees.includes(String(employee.id))} />
+                {employee.name || employee.email || `Employee ${employee.id}`}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+      )}
+      <TextField select size="small" label="Service" value={filters.serviceCategory} onChange={setField("serviceCategory")}>
+        <MenuItem value="">All services</MenuItem>
+        <MenuItem value="study">Study</MenuItem>
+        <MenuItem value="immigration">Immigration</MenuItem>
+      </TextField>
+      <TextField select size="small" label="Follow-up" value={filters.followup} onChange={setField("followup")}>
+        <MenuItem value="">All</MenuItem>
+        <MenuItem value="with">Has follow-up</MenuItem>
+        <MenuItem value="without">No follow-up</MenuItem>
+        <MenuItem value="date">Follow-up date</MenuItem>
+      </TextField>
+      {filters.followup === "date" && (
+        <Box>
+          <Typography variant="caption" display="block">Follow-up Date</Typography>
+          <TextField
+            fullWidth
+            size="small"
+            type="date"
+            inputProps={{ "aria-label": "Follow-up Date" }}
+            value={filters.followupDate}
+            onChange={setField("followupDate")}
+          />
+        </Box>
+      )}
+      </Box>
+    </Box>
   );
 }
 
@@ -2703,12 +3647,52 @@ function LeadManagement() {
   const isChairman = currentUser.role === "chairman" || currentUser.role === "mis-executive";
 
   const [leads, setLeads] = useState([]);
+  const [totalLeadCount, setTotalLeadCount] = useState(0);
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const [exportEmployees, setExportEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState(0); // 0 = Add Enquiry, 1 = View Enquiry
+  const [tab, setTab] = useState(() => {
+    const openWalkIn = localStorage.getItem("vjc_open_leads_tab") === "walk-in";
+    if (openWalkIn) localStorage.removeItem("vjc_open_leads_tab");
+    return openWalkIn ? 8 : (isChairman ? 4 : 1);
+  }); // 0 = Add Enquiry, 1 = View Enquiry
+  const [drawerLead, setDrawerLead] = useState(null); // NEW — lead panel
+  const [colsAnchor, setColsAnchor] = useState(null); // Columns menu
+  const [listCols, setListCols] = useState(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem("vjc_leads_columns"));
+      return Array.isArray(v) ? v : DEFAULT_LIST_COLS;
+    } catch { return DEFAULT_LIST_COLS; }
+  });
+  const toggleListCol = (key) => setListCols((cur) => {
+    const next = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key];
+    try { localStorage.setItem("vjc_leads_columns", JSON.stringify(next)); } catch { /* private mode */ }
+    return next;
+  });
+  const resetListCols = () => {
+    setListCols(DEFAULT_LIST_COLS);
+    try { localStorage.removeItem("vjc_leads_columns"); } catch { /* ignore */ }
+  };
   const [inMeeting, setInMeeting] = useState(false); // NEW — drives the "In meeting" banner
   const [assignOpen, setAssignOpen] = useState(false);  const [selectedIds, setSelectedIds] = useState([]);
-const [statusFilter, setStatusFilter] = useState("All");
+  const [leadFilters, setLeadFilters] = useState({
+    dateMode: "all",
+    startDate: "",
+    endDate: "",
+    month: new Date().toISOString().slice(0, 7),
+    statuses: [],
+    employees: [],
+    serviceCategory: "",
+    followup: "",
+    followupDate: "",
+    branch: "",
+    source: "",
+    department: "",
+  });
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [excelDialogOpen, setExcelDialogOpen] = useState(false);
   const [search, setSearch] = useState(""); // Name / Email / Mobile search — client-side filter
   const [followupOpen, setFollowupOpen] = useState(false);   // NEW
   const [followupLead, setFollowupLead] = useState(null);    // NEW
@@ -2716,23 +3700,107 @@ const [statusFilter, setStatusFilter] = useState("All");
     const [notesOpen, setNotesOpen] = useState(false);
     //   const [notesOpen, setNotesOpen] = useState(false);
   const [notesLead, setNotesLead] = useState(null);
+  const [downloading, setDownloading] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
 
-  const fetchLeads = async () => {
+  useEffect(() => {
+    if (!isChairman) return;
+    const loadPendingCount = () => {
+      fetch(`${API}/leads/pending-assignment`, { headers: authHeader() })
+        .then((res) => res.json())
+        .then((data) => { if (data.success) setPendingCount((data.leads || []).length); })
+        .catch(() => {});
+    };
+    loadPendingCount();
+    const interval = setInterval(loadPendingCount, 30000);
+    return () => clearInterval(interval);
+  }, [isChairman]);
+
+  useEffect(() => {
+    const openWalkIn = () => {
+      localStorage.removeItem("vjc_open_leads_tab");
+      setTab(6);
+    };
+    window.addEventListener("vjc-open-walkin", openWalkIn);
+    return () => window.removeEventListener("vjc-open-walkin", openWalkIn);
+  }, []);
+
+  useEffect(() => {
+    fetch(`${API}/auth/employees`, { headers: authHeader() })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.success) setExportEmployees(data.employees || []);
+      })
+      .catch(() => {});
+  }, []);
+
+  const exportEmployeeOptions = exportEmployees.length
+    ? exportEmployees
+    : [...new Map(leads.filter(lead => lead.assigned_to != null).map(lead => [
+        String(lead.assigned_to),
+        { id: lead.assigned_to, name: lead.assigned_to_name || `Employee ${lead.assigned_to}` }
+      ])).values()];
+
+  const buildLeadFilterParams = useCallback((includeSearch = false) => {
+    const params = new URLSearchParams();
+    if (leadFilters.dateMode === "range" && leadFilters.startDate && leadFilters.endDate) {
+      params.set("dateFrom", leadFilters.startDate);
+      params.set("dateTo", leadFilters.endDate);
+    } else if (leadFilters.dateMode === "month" && leadFilters.month) {
+      params.set("month", leadFilters.month);
+    }
+    leadFilters.statuses.forEach((status) => params.append("statuses", status));
+    leadFilters.employees.forEach((employeeId) => params.append("employees", employeeId));
+    if (leadFilters.serviceCategory) params.set("serviceCategory", leadFilters.serviceCategory);
+    if (leadFilters.followup && (leadFilters.followup !== "date" || leadFilters.followupDate)) {
+      params.set("followup", leadFilters.followup);
+    }
+    if (leadFilters.followup === "date" && leadFilters.followupDate) {
+      params.set("followupDate", leadFilters.followupDate);
+    }
+    if (leadFilters.branch) params.set("branch", leadFilters.branch);
+    if (leadFilters.source) params.set("source", leadFilters.source);
+    if (leadFilters.department) params.set("department", leadFilters.department);
+    if ((includeSearch || search.trim()) && search.trim()) params.set("keyword", search.trim());
+    return params;
+  }, [leadFilters, search]);
+
+  const fetchLeads = useCallback(async (showLoading = true) => {
     try {
-      setLoading(true);
-      const params = new URLSearchParams();
+      if (showLoading) setLoading(true);
+      const params = buildLeadFilterParams();
+      params.set("excludeDead", "true");
+      params.set("page", String(page));
+      params.set("limit", String(rowsPerPage));
       const res = await fetch(`${API}/leads?${params}`, { headers: authHeader() });
       const data = await res.json();
-      if (data.success) setLeads(data.leads);
+      if (data.success) {
+        setLeads(data.leads || []);
+        setTotalLeadCount(data.total || 0);
+      }
       else setError(data.message || "Failed to load leads");
     } catch {
       setError("Unable to connect to backend server!");
     } finally {
-      setLoading(false);
+      if (showLoading) setLoading(false);
     }
-  };
+  }, [buildLeadFilterParams, page, rowsPerPage]);
 
-  useEffect(() => { fetchLeads(); }, []);
+  useEffect(() => { setPage(0); }, [leadFilters, search]);
+  useEffect(() => {
+    fetchLeads();
+    if (tab !== 1) return undefined;
+
+    const refreshVisibleLeads = () => {
+      if (document.visibilityState === "visible") fetchLeads(false);
+    };
+    const interval = setInterval(refreshVisibleLeads, 20000);
+    window.addEventListener("focus", refreshVisibleLeads);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", refreshVisibleLeads);
+    };
+  }, [fetchLeads, tab]);
 
   const toggleSelect = (id) => {
     setSelectedIds((prev) =>
@@ -2741,7 +3809,12 @@ const [statusFilter, setStatusFilter] = useState("All");
   };
 
   const toggleSelectAll = () => {
-    setSelectedIds(selectedIds.length === filteredLeads.length ? [] : filteredLeads.map((l) => l.id));
+    const pageIds = filteredLeads.map((lead) => lead.id);
+    setSelectedIds((previous) =>
+      pageIds.every((id) => previous.includes(id))
+        ? previous.filter((id) => !pageIds.includes(id))
+        : [...new Set([...previous, ...pageIds])]
+    );
   };
 
   // Opens the full profile-history page in a NEW TAB, same layout as
@@ -2753,42 +3826,101 @@ const [statusFilter, setStatusFilter] = useState("All");
   };
 
   const handleStatusChange = async (leadId, newStatus) => {
-    console.log("[STATUS_CHANGE] Starting update:", { leadId, newStatus, currentLeads: leads.length });
-    
     // optimistic update
-    setLeads((prev) => {
-      const updated = prev.map((l) => (l.id === leadId ? { ...l, status: newStatus } : l));
-      console.log("[STATUS_CHANGE] Optimistic update completed");
-      return updated;
-    });
-    
+    setLeads((prev) => prev.map((l) => (l.id === leadId ? { ...l, status: newStatus } : l)));
     try {
-      const res = await fetch(`${API}/leads/${leadId}/status`, {
+      await fetch(`${API}/leads/${leadId}/status`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...authHeader() },
         body: JSON.stringify({ status: newStatus }),
       });
-      const body = await res.json().catch(() => null);
-      console.log("[STATUS_UPDATE]", leadId, newStatus, "->", res.status, body);
-      
-      if (!res.ok || body?.success === false) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-      
-      // refresh the full row so every column reflects backend state
-      console.log("[STATUS_CHANGE] Refreshing leads from backend");
-      fetchLeads();
-    } catch (err) {
-      console.error("[STATUS_UPDATE] failed:", err);
+    } catch {
       alert("❌ Failed to update status");
       fetchLeads();
+    }
+  };
+
+  const downloadLeadsExcel = async () => {
+    setDownloading(true);
+    try {
+      const params = buildLeadFilterParams(true);
+      params.set("includeHistory", "true");
+      const response = await fetch(`${API}/leads?${params}`, { headers: authHeader() });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Failed to fetch leads for Excel export");
+      }
+      const exportLeads = data.leads || [];
+      if (!exportLeads.length) {
+        alert("There are no leads matching the current filters.");
+        return;
+      }
+      const { default: ExcelJS } = await import('exceljs');
+      const headers = [
+        'id', 'lead_name', 'contact_number', 'alternate_contact_number', 'email',
+        'gender', 'source', 'education_qualification', 'work_experience',
+        'work_description', 'interested_countries', 'service_type', 'status',
+        'branch', 'created_at', 'updated_at', 'assigned_at',
+        'last_remark', 'latest_feedback', 'followup_history',
+        'scheduled_followup_history',
+        'created_by_name',
+        'assigned_by_name', 'assigned_to_name'
+      ];
+      const workbook = new ExcelJS.Workbook();
+      const worksheet = workbook.addWorksheet('Leads', { views: [{ state: 'frozen', ySplit: 1 }] });
+      worksheet.addRow(headers);
+      exportLeads.forEach((lead) => {
+        const row = worksheet.addRow(headers.map((header) => {
+          const value = lead[header];
+          if (value === null || value === undefined) return '';
+          if (['created_at', 'updated_at', 'assigned_at'].includes(header)) return formatExportDateTime(value);
+          return typeof value === 'object' ? JSON.stringify(value) : String(value);
+        }));
+        ['followup_history', 'scheduled_followup_history'].forEach((header) => {
+          row.getCell(headers.indexOf(header) + 1).alignment = { vertical: 'top', wrapText: true };
+        });
+      });
+      const headerRow = worksheet.getRow(1);
+      headerRow.font = { bold: true };
+      headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8EEF7' } };
+      headerRow.alignment = { vertical: 'middle' };
+      worksheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: headers.length } };
+      worksheet.columns = headers.map((header) => ({
+        header,
+        key: header,
+        width: ['followup_history', 'scheduled_followup_history'].includes(header)
+          ? 50
+          : Math.min(Math.max(header.length + 2, 14), 30),
+      }));
+      const workbookBuffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([workbookBuffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+
+      const filename = leadFilters.dateMode === "month"
+        ? `leads_${leadFilters.month}.xlsx`
+        : leadFilters.dateMode === "range" && leadFilters.startDate && leadFilters.endDate
+          ? `leads_${leadFilters.startDate}_to_${leadFilters.endDate}.xlsx`
+          : "leads.xlsx";
+
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      setExcelDialogOpen(false);
+
+    } catch (err) {
+      console.error('Download Error:', err);
+      alert(err.message || 'Failed to create the Excel file.');
+    } finally {
+      setDownloading(false);
     }
   };
 
   // Client-side search — filters by Name / Email / Mobile, matches the "Search Customers" bar style
     const filteredLeads = leads.filter((l) => {
     if (l.status === "Dead") return false;   // NEW — Dead leads live in the Dead Enquiry tab
-    if (statusFilter !== "All" && l.status !== statusFilter) return false;
     if (!search.trim()) return true;
     const q = search.toLowerCase();
     return (
@@ -2797,45 +3929,160 @@ const [statusFilter, setStatusFilter] = useState("All");
       l.contact_number?.toLowerCase().includes(q)
     );
   });
+  const visibleLeads = filteredLeads;
+  const visibleCols = LIST_COLUMNS.filter((c) => c.required || listCols.includes(c.key));
+  const cellFor = (key, lead) => {
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    const due = lead.next_followup_date ? String(lead.next_followup_date).slice(0, 10) : "";
+    const fmtD = (v) => new Date(v).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata" });
+    switch (key) {
+      case "customer": return (
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+          <IconButton
+            size="small"
+            title="Followup / Appointment"
+            onClick={(e) => { e.stopPropagation(); setFollowupLead(lead); setFollowupOpen(true); }}
+            sx={{ bgcolor: "#28a745", color: "#fff", borderRadius: 1, "&:hover": { bgcolor: "#1e7e34" }, width: 28, height: 28 }}
+          >
+            <ShareIcon sx={{ fontSize: 16 }} />
+          </IconButton>
+          <Box sx={{ fontWeight: 600, color: "#174A85" }}>{lead.lead_name}</Box>
+        </Box>
+      );
+      case "mobile": return lead.contact_number || "—";
+      case "email": return lead.email || "—";
+      case "country": return (lead.interested_countries || []).join(", ") || "—";
+      case "service": return lead.service_type || "—";
+      case "source": return lead.source || "—";
+      case "owner": return lead.assigned_to_name || "Not assigned";
+      case "assigned_by": return lead.assigned_by_name || "—";
+      case "branch": return lead.branch || "—";
+      case "status": return (
+        <StatusSelect value={lead.status || ""} onChange={(e) => handleStatusChange(lead.id, e.target.value)} />
+      );
+      case "followup": return (
+        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+          <span>{due ? fmtD(due) : "—"}</span>
+          {due && due < today && <Chip size="small" label="! Overdue" sx={{ bgcolor: "#FDE8E7", color: "#9A1F18", fontWeight: 600 }} />}
+        </Stack>
+      );
+      case "feedback": return (
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1, maxWidth: 200, overflow: "hidden" }}>
+          <Typography sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {lead.latest_feedback || "—"}
+          </Typography>
+          {lead.latest_feedback && (
+            <IconButton
+              size="small"
+              onClick={(e) => { e.stopPropagation(); setDrawerLead(lead); }}
+              sx={{ opacity: 0, "&:hover": { opacity: 1 }, transition: "opacity 0.2s" }}
+            >
+              <VisibilityIcon fontSize="small" />
+            </IconButton>
+          )}
+        </Box>
+      );
+      case "sla": return <SlaCountdown deadline={lead.sla_deadline} status={lead.status} />;
+      case "created": return lead.created_at ? fmtD(lead.created_at) : "—";
+      case "updated": return lead.updated_at ? fmtD(lead.updated_at) : "—";
+      default: return "—";
+    }
+  };
 
   return (
-    <Box>
-      <Typography variant="h4" fontWeight="bold" sx={{ mb: 2 }}>Lead Management</Typography>
-
-      <AssignmentDesktopNotifier />
-      <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", mb: 3, borderBottom: "1px solid #e0e0e0" }}>
-                <Tabs
-          value={tab}
-          onChange={(_, v) => setTab(v)}
-          sx={{ borderBottom: "none" }}
-        >
-          <Tab label="Add Enquiry" />
-          <Tab label="View Enquiry" />
-                    {isChairman && <Tab label="Departments" />}
-          {isChairman && <Tab label="Pending Assignment" />}
-          <Tab label="Lead Monitor" value={4} />
-          <Tab label="Dead Enquiry" value={5} />
-                  </Tabs>
-        <Stack direction="row" spacing={1} alignItems="center">
-          {!isChairman && <ClientMeetingToggle onModeChange={setInMeeting} />}          {isChairman && <ChairmanAssignmentFeed />}
+    <Box sx={{ width: "100%", minWidth: 0, pb: 3 }}>
+      <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: { xs: "flex-start", md: "center" }, gap: 2, flexWrap: "wrap", mb: 2.5 }}>
+        <Box>
+          <Typography variant="h4" fontWeight={750} sx={{ color: "#172b4d", letterSpacing: "-0.03em", fontSize: { xs: 26, md: 30 } }}>Lead Management</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>Manage enquiries, assignments and customer follow-ups</Typography>
+        </Box>
+        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
+          {!isChairman && <ClientMeetingToggle onModeChange={setInMeeting} />}
           <Button
-            variant="outlined"
+            variant="contained"
             size="small"
             startIcon={<EventIcon fontSize="small" />}
             onClick={() => setCalendarOpen(true)}
-            sx={{ textTransform: "none", color: "#fff", bgcolor: "#0f9b8e", borderColor: "#0f9b8e", "&:hover": { bgcolor: "#0c7d72", borderColor: "#0c7d72" } }}
+            sx={{ minHeight: 38, px: 1.75, textTransform: "none", fontWeight: 600, color: "#fff", bgcolor: "#0f9b8e", boxShadow: "none", "&:hover": { bgcolor: "#0c7d72", boxShadow: "none" } }}
           >
             Calendar
           </Button>
-          <ReminderBell />        </Stack>
+          <Button
+            variant="contained"
+            size="small"
+            onClick={() => setTab(0)}
+            sx={{ minHeight: 44, px: 2, textTransform: "none", fontWeight: 600, bgcolor: "#0B6E66", boxShadow: "none", "&:hover": { bgcolor: "#095a54", boxShadow: "none" } }}
+          >
+            + New Lead
+          </Button>
+          <Button
+            variant="contained"
+            size="small"
+            startIcon={<DownloadIcon fontSize="small" />}
+            onClick={() => setExcelDialogOpen(true)}
+            disabled={downloading}
+            sx={{ minHeight: 38, px: 1.75, textTransform: "none", fontWeight: 600, bgcolor: "#f5820c", boxShadow: "none", "&:hover": { bgcolor: "#e67300", boxShadow: "none" } }}
+          >
+            {downloading ? "Preparing Excel..." : "Download Excel"}
+          </Button>
+          <ReminderBell />
+          {isChairman && <ChairmanAssignmentFeed />}
+        </Stack>
       </Box>
+
+      <AssignmentDesktopNotifier />
+      <Paper elevation={0} sx={{ mb: 2.5, border: "1px solid #e2e8f0", borderRadius: 2, overflow: "hidden", bgcolor: "#fff" }}>
+        <Box sx={{ px: { xs: 1, md: 1.5 }, borderBottom: "1px solid #e8edf3", bgcolor: "#fbfcfe", overflowX: "auto" }}>
+          <Tabs
+          value={tab === 5 ? 1 : tab === 3 ? false : [4, 1, 8, 6, 7].includes(tab) ? tab : false}
+          onChange={(_, v) => setTab(v)}
+          variant="scrollable"
+          scrollButtons="auto"
+          allowScrollButtonsMobile
+          sx={{ minHeight: 50, "& .MuiTab-root": { minHeight: 50, px: 2, textTransform: "none", fontSize: 13, fontWeight: 600, color: "#64748b" }, "& .Mui-selected": { color: "#0f766e" }, "& .MuiTabs-indicator": { height: 3, borderRadius: "3px 3px 0 0", bgcolor: "#0f9b8e" } }}
+          >
+          {isChairman && <Tab label="Overview" value={4} />}
+          <Tab label="All Leads" value={1} />
+          <Tab label="Walk-ins" value={8} />
+          {isChairman && <Tab label="Lead Control" value={6} />}
+          {isChairman && <Tab label="Admin Settings" value={10} />}
+          {isChairman && <Tab label="Technical Admin" value={11} />}
+          {!isChairman && <Tab label="My Leads" value={7} />}
+          </Tabs>
+        </Box>
+      </Paper>
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {inMeeting && (
         <Alert severity="warning" sx={{ mb: 2 }}>
           Client Meeting Mode is ON — you are skipped in lead assignment. Turn it OFF after the meeting to start receiving leads again.
         </Alert>
       )}
-      {/* ── Tab 0: Add Enquiry ── */}
+      {(tab === 1 || tab === 5) && (
+        <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
+          <Chip clickable label="Active" onClick={() => setTab(1)} sx={{ height: 36, fontWeight: 600, bgcolor: tab === 1 ? "#174A85" : "#fff", color: tab === 1 ? "#fff" : "#17263A", border: "1px solid #BCC9D6" }} />
+          <Chip clickable label="Dead" onClick={() => setTab(5)} sx={{ height: 36, fontWeight: 600, bgcolor: tab === 5 ? "#174A85" : "#fff", color: tab === 5 ? "#fff" : "#17263A", border: "1px solid #BCC9D6" }} />
+          {isChairman && (
+            <Chip
+              clickable
+              label={pendingCount > 0 ? `Pending (${pendingCount})` : "Pending"}
+              onClick={() => setTab(3)}
+              sx={{
+                height: 36, fontWeight: 600,
+                bgcolor: pendingCount > 0 ? "#FFF0D9" : "#fff",
+                color: pendingCount > 0 ? "#7A4000" : "#17263A",
+                border: pendingCount > 0 ? "1px solid #E8B04B" : "1px solid #BCC9D6",
+              }}
+            />
+          )}
+        </Stack>
+      )}
+      {(tab === 6 || tab === 3) && isChairman && (
+        <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
+          <Chip clickable label="Lead Control" onClick={() => setTab(6)} sx={{ height: 36, fontWeight: 600, bgcolor: tab === 6 ? "#174A85" : "#fff", color: tab === 6 ? "#fff" : "#17263A", border: "1px solid #BCC9D6" }} />
+          <Chip clickable label={pendingCount > 0 ? `Pending Assignment (${pendingCount})` : "Pending Assignment"} onClick={() => setTab(3)} sx={{ height: 36, fontWeight: 600, bgcolor: tab === 3 ? "#174A85" : "#fff", color: tab === 3 ? "#fff" : "#17263A", border: "1px solid #BCC9D6" }} />
+        </Stack>
+      )}
+      {/* ── Tab 0: New Lead (opened from the "+ New Lead" button) ── */}
 
       {tab === 0 && (
         <AddEnquiryForm
@@ -2854,20 +4101,48 @@ const [statusFilter, setStatusFilter] = useState("All");
       {tab === 3 && isChairman && <PendingAssignmentTab />}
 
       {/* ── Tab 4: Team Monitor (chairman / mis-executive only) ── */}
-      {tab === 4 && <TeamMonitorTab onGoPending={isChairman ? () => setTab(3) : undefined} onGoView={() => setTab(1)} />}
+      {tab === 4 && isChairman && <Overview onGoAll={() => setTab(1)} onGoControl={() => setTab(6)} onGoPending={() => setTab(3)} />}
       {/* NEW — Tab 5: Dead Enquiry (chairman + employee) */}
-      {tab === 5 && <DeadEnquiryTab />}
+      {tab === 5 && (
+        <DeadEnquiryTab
+          filters={leadFilters}
+          setFilters={setLeadFilters}
+          search={search}
+          setSearch={setSearch}
+          filtersOpen={filtersOpen}
+          setFiltersOpen={setFiltersOpen}
+        />
+      )}
+
+      {tab === 6 && isChairman && <RecyclingQueueTab daily canAct={currentUser.role === "chairman"} />}
+      {tab === 7 && <ContactAttemptTab />}
+      {tab === 8 && <WalkInDesk onSaved={fetchLeads} />}
+      {tab === 10 && isChairman && <AdminSettings mode="settings" />}
+      {tab === 11 && isChairman && <AdminSettings mode="technical" />}
 
       {/* ── Tab 1: View Enquiry ── */}
       {tab === 1 && (
       <>
-      <Box sx={{ display: "flex", gap: 2, mb: 2, flexWrap: "wrap", alignItems: "center" }}>
+      <Box sx={{
+        display: "flex",
+        gap: 1.5,
+        mb: 2,
+        px: { xs: 1.5, md: 2 },
+        py: 1.5,
+        flexWrap: "wrap",
+        alignItems: "center",
+        justifyContent: "space-between",
+        bgcolor: "#fff",
+        border: "1px solid #e2e8f0",
+        borderRadius: 2,
+      }}>
+        <Box sx={{ display: "flex", gap: 1.25, flex: "1 1 auto", flexWrap: "wrap", alignItems: "center" }}>
         <TextField
           size="small"
           placeholder="Search Name / Email / Mobile"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          sx={{ width: 260 }}
+          sx={{ width: { xs: "100%", sm: 300 }, maxWidth: "100%", bgcolor: "#fff" }}
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">
@@ -2877,348 +4152,208 @@ const [statusFilter, setStatusFilter] = useState("All");
           }}
         />
 
-        <TextField select label="Status" size="small" value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)} sx={{ width: 180 }}>
-          <MenuItem value="All">All</MenuItem>
-          {STATUS_OPTIONS.filter((s) => s !== "Dead").map((s) => <MenuItem key={s} value={s}>{s}</MenuItem>)}
-        </TextField>
+        <Button
+          variant="outlined"
+          size="small"
+          startIcon={<FilterListIcon />}
+          aria-expanded={filtersOpen}
+          onClick={() => setFiltersOpen((open) => !open)}
+          sx={{
+            minHeight: 40,
+            px: 1.75,
+            textTransform: "none",
+            borderColor: filtersOpen ? "#0f9b8e" : "#cbd5e1",
+            color: filtersOpen ? "#087f75" : "#334155",
+            bgcolor: filtersOpen ? "#effaf8" : "#fff",
+          }}
+        >
+          {filtersOpen ? "Hide filters" : "Filters"}
+        </Button>
 
         {isChairman && (
           <Button
             variant="outlined"
+            size="small"
             disabled={selectedIds.length === 0}
             onClick={() => setAssignOpen(true)}
+            sx={{
+              minHeight: 40,
+              px: 2,
+              textTransform: "none",
+              fontWeight: 600,
+              borderColor: selectedIds.length ? "#0f9b8e" : "#d5dbe5",
+              color: selectedIds.length ? "#fff" : "#94a3b8",
+              bgcolor: selectedIds.length ? "#0f9b8e" : "#f8fafc",
+              "&:hover": { bgcolor: selectedIds.length ? "#0c7d72" : "#f8fafc", borderColor: selectedIds.length ? "#0c7d72" : "#d5dbe5" },
+            }}
           >
             Assign Enquiry {selectedIds.length > 0 && `(${selectedIds.length})`}
           </Button>
         )}
 
-        <Typography variant="body2" color="text.secondary" sx={{ ml: "auto" }}>
-          Total Number of Records - {filteredLeads.length}
-        </Typography>
+        <Button
+          variant="outlined"
+          size="small"
+          aria-haspopup="true"
+          onClick={(e) => setColsAnchor(e.currentTarget)}
+          sx={{ minHeight: 40, px: 1.75, textTransform: "none", borderColor: "#cbd5e1", color: "#334155", bgcolor: "#fff" }}
+        >
+          Columns ({visibleCols.length})
+        </Button>
+        <Popover
+          open={!!colsAnchor}
+          anchorEl={colsAnchor}
+          onClose={() => setColsAnchor(null)}
+          anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
+        >
+          <Box sx={{ p: 2, display: "flex", flexDirection: "column", minWidth: 220 }}>
+            <Typography fontWeight={700} sx={{ mb: 0.5 }}>Show columns</Typography>
+            {LIST_COLUMNS.filter((c) => !c.required).map((c) => (
+              <FormControlLabel
+                key={c.key}
+                control={<Checkbox size="small" checked={listCols.includes(c.key)} onChange={() => toggleListCol(c.key)} />}
+                label={c.label}
+              />
+            ))}
+            <Button size="small" onClick={resetListCols} sx={{ mt: 1, textTransform: "none", alignSelf: "flex-start" }}>Reset to default</Button>
+          </Box>
+        </Popover>
+        </Box>
+
+        {!loading && (
+          <TablePagination
+            component="div"
+            count={totalLeadCount}
+            page={page}
+            onPageChange={(_, nextPage) => setPage(nextPage)}
+            rowsPerPage={rowsPerPage}
+            onRowsPerPageChange={(event) => {
+              setRowsPerPage(Number(event.target.value));
+              setPage(0);
+            }}
+            rowsPerPageOptions={[25, 50, 100]}
+            sx={{
+              ml: "auto",
+              width: { xs: "100%", lg: "auto" },
+              border: 0,
+              flex: "0 0 auto",
+              "& .MuiTablePagination-toolbar": { minHeight: 40, p: 0, justifyContent: { xs: "space-between", lg: "flex-end" } },
+              "& .MuiTablePagination-selectLabel, & .MuiTablePagination-displayedRows": { color: "#64748b", fontSize: 12, m: 0 },
+              "& .MuiTablePagination-actions": { ml: 0.5 },
+            }}
+          />
+        )}
       </Box>
+
+      {filtersOpen && (
+        <Box sx={{ mb: 2, p: { xs: 2, md: 2.5 }, border: "1px solid #e2e8f0", borderRadius: 2, bgcolor: "#fff", boxShadow: "0 2px 8px rgba(15, 23, 42, 0.04)" }}>
+          <LeadFiltersForm
+            filters={leadFilters}
+            onChange={setLeadFilters}
+            employeeOptions={exportEmployeeOptions}
+            isChairman={isChairman}
+            showClear
+            includeDead
+          />
+        </Box>
+      )}
 
       {loading ? (
         <Box sx={{ display: "flex", justifyContent: "center", py: 6 }}>
           <CircularProgress />
         </Box>
       ) : (
-        <TableContainer
-  component={Paper}
-  elevation={0}
-  sx={{
-    borderRadius: 2,
-    boxShadow: "none",
-    border: "1px solid #e0e0e0",
-  }}
->
-          <Table
-  size="small"
-  stickyHeader
-  sx={{
-    tableLayout: "fixed",
-    borderCollapse: "separate",
-    borderSpacing: 0,
-   "& .MuiTableCell-root": {
-  borderRight: "1px solid #c4c4c4",
-  borderBottom: "1px solid #c4c4c4",
-},
-"& .MuiTableHead-root .MuiTableCell-root": {
-  borderBottom: "none",
-},
-  }}
->
-           <TableHead
-  sx={{
-    bgcolor: "#f5f5f5",
-    
-    "& th": {
-      borderTop: "none",
-    },
-  }}
->
-  <TableRow>
-<TableCell
-      padding="none"
-      sx={{
-        position: "sticky",
-        left: STICKY_COL.checkbox.left,
-        width: STICKY_COL.checkbox.width,
-        textAlign: "center",
-        zIndex: 3,
-        bgcolor: "#f5f5f5",
-        borderBottom: "none",
-      }}
-    >    <Checkbox
-                    checked={filteredLeads.length > 0 && selectedIds.length === filteredLeads.length}
+        <TableContainer component={Paper} elevation={0} sx={{ borderRadius: 2, border: "1px solid #DCE4EC", overflowX: "auto", bgcolor: "transparent", "& .MuiPaper-root": { bgcolor: "transparent !important" } }}>
+          <Table size="small" sx={{
+            "& .MuiTableCell-root": { borderBottom: "1px solid #E3EAF1", py: 1.25, px: 1.5, fontSize: 13.5, verticalAlign: "middle", bgcolor: "transparent !important" },
+            "& .MuiTableHead-root .MuiTableCell-root": { bgcolor: "#EDF2F7 !important", color: "#4F5F73", fontWeight: 700, fontSize: 12, whiteSpace: "nowrap" },
+            "& .MuiTableBody-root .MuiTableRow-root": { transition: "none" },
+            "& .MuiTableBody-root .MuiTableRow-root:hover": { bgcolor: "transparent !important" },
+            "& .MuiTableBody-root .MuiTableRow-root:hover .MuiTableCell-root": { bgcolor: "transparent !important" },
+          }}>
+            <TableHead>
+              <TableRow>
+                <TableCell padding="checkbox">
+                  <Checkbox
+                    checked={filteredLeads.length > 0 && filteredLeads.every((lead) => selectedIds.includes(lead.id))}
                     onChange={toggleSelectAll}
-                    size="small"
-                    sx={{ transform: "scale(0.8)" }}
+                    inputProps={{ "aria-label": "Select all leads" }}
                   />
                 </TableCell>
-<TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", position: "sticky", left: STICKY_COL.action.left, width: STICKY_COL.action.width, zIndex: 3, bgcolor: "#f5f5f5", borderRight: "1px solid #c4c4c4", textAlign: "center", fontSize: "0.75rem", padding: "8px 12px" }}>Action</TableCell>
-<TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", position: "sticky", left: STICKY_COL.created.left, width: STICKY_COL.created.width, zIndex: 3, bgcolor: "#f5f5f5", borderRight: "1px solid #c4c4c4", fontSize: "0.75rem", padding: "8px 12px" }}>Created - Updated</TableCell>
-<TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", position: "sticky", left: STICKY_COL.name.left, width: STICKY_COL.name.width, zIndex: 3, bgcolor: "#f5f5f5", borderRight: "1px solid #c4c4c4", fontSize: "0.75rem", padding: "8px 12px" }}>Name</TableCell>
-
-<TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", position: "sticky", left: STICKY_COL.mobile.left, width: STICKY_COL.mobile.width, zIndex: 3, bgcolor: "#f5f5f5", borderRight: "1px solid #c4c4c4", fontSize: "0.75rem", padding: "8px 12px" }}>Mobile</TableCell>
-<TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", width: 320, pl: 3, fontSize: "0.75rem", padding: "8px 12px" }}>Email</TableCell>
-                <TableCell
-  sx={{
-    fontWeight: 700,
-    whiteSpace: "nowrap",
-    width: 160,
-    pl: 2,
-    fontSize: "0.75rem",
-    padding: "8px 12px",
-  }}
->
-  Interested Country
-</TableCell>
-                <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", width: 140, fontSize: "0.75rem", padding: "8px 12px" }}>Service Type</TableCell>
-                <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", width: 120, fontSize: "0.75rem", padding: "8px 12px" }}>Source</TableCell>
-                <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", width: 160, fontSize: "0.75rem", padding: "8px 12px" }}>Status</TableCell>
-                <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", width: 120, fontSize: "0.75rem", padding: "8px 12px" }}>Assigned By</TableCell>
-                <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", width: 120, fontSize: "0.75rem", padding: "8px 12px" }}>Assigned To</TableCell>
-                <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", width: 110, fontSize: "0.75rem", padding: "8px 12px" }}>SLA Timer</TableCell>
-                <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", width: 230, fontSize: "0.75rem", padding: "8px 12px" }}>Review</TableCell>
-                <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", width: 180 }}>Branch</TableCell>
-                <TableCell sx={{ fontWeight: 700, whiteSpace: "nowrap", width: 400 }}>Last Remark</TableCell>
+                {visibleCols.map((c) => <TableCell key={c.key}>{c.label}</TableCell>)}
+                <TableCell align="right">Open</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {filteredLeads.length === 0 && (
                 <TableRow>
-<TableCell colSpan={15} align="center" sx={{ py: 4, color: "text.secondary" }}>                    No enquiries found. Click "+ Add Enquiry" to create one.
+                  <TableCell colSpan={visibleCols.length + 2} align="center" sx={{ py: 4, color: "text.secondary" }}>
+                    No enquiries found. Click "+ New Lead" to create one.
                   </TableCell>
                 </TableRow>
               )}
-              {filteredLeads.map((lead) => (
-                <TableRow 
-                  key={lead.id} 
-                  sx={{ 
-                    bgcolor: `${statusRowColor(lead.status)} !important`, 
-                    "& .MuiTableCell-root": {
-                      bgcolor: `${statusRowColor(lead.status)} !important`,
-                    }
-                  }} 
-                  style={{ backgroundColor: statusRowColor(lead.status) }}
+              {visibleLeads.map((lead) => (
+                <TableRow
+                  key={lead.id}
+                  onClick={() => setDrawerLead(lead)}
+                  sx={{
+                    cursor: "pointer",
+                    bgcolor: `${statusRowColor(lead.status)} !important`,
+                  }}
                 >
-<TableCell
-                    padding="none"
-                    sx={{ position: "sticky", left: STICKY_COL.checkbox.left, width: STICKY_COL.checkbox.width, textAlign: "center", zIndex: 1, bgcolor: `${statusRowColor(lead.status)} !important` }}
-                  >
+                  <TableCell padding="checkbox" onClick={(e) => e.stopPropagation()} sx={{ bgcolor: "transparent !important" }}>
                     <Checkbox
                       checked={selectedIds.includes(lead.id)}
                       onChange={() => toggleSelect(lead.id)}
-                      size="small"
-                      sx={{ transform: "scale(0.8)" }}
+                      inputProps={{ "aria-label": `Select ${lead.lead_name}` }}
                     />
                   </TableCell>
-                  {/* NEW — Action column (share icon) */}
-                  <TableCell
-                    padding="none"
-                    sx={{
-                      position: "sticky",
-                      left: STICKY_COL.action.left,
-                      width: STICKY_COL.action.width,
-                      zIndex: 1,
-                      bgcolor: `${statusRowColor(lead.status)} !important`,
-                      textAlign: "center",
-                      borderRight: "1px solid #c4c4c4",
-                    }}
-                  >
-                    <IconButton
-                      size="small"
-                      title="Followup / Appointment"
-                      onClick={() => { setFollowupLead(lead); setFollowupOpen(true); }}
-                      sx={{ bgcolor: "#28a745", color: "#fff", borderRadius: 1, "&:hover": { bgcolor: "#1e7e34" } }}
+                  {visibleCols.map((c) => (
+                    <TableCell key={c.key} onClick={c.key === "status" ? (e) => e.stopPropagation() : undefined} sx={{ bgcolor: "transparent !important" }}>
+                      {cellFor(c.key, lead)}
+                    </TableCell>
+                  ))}
+                  <TableCell align="right" sx={{ bgcolor: "transparent !important" }}>
+                    <Button
+                      size="small" variant="outlined"
+                      onClick={(e) => { e.stopPropagation(); setDrawerLead(lead); }}
+                      sx={{ textTransform: "none", minHeight: 36, borderColor: "#BCC9D6", color: "#174A85" }}
                     >
-                      <ShareIcon fontSize="small" />
-                    </IconButton>
+                      Open
+                    </Button>
                   </TableCell>
-                 <TableCell
-  
-  sx={{
-    position: "sticky",
-    left: STICKY_COL.created.left,
-    width: STICKY_COL.created.width,
-    zIndex: 1,
-    bgcolor: `${statusRowColor(lead.status)} !important`,
-    lineHeight: 1.8,
-    borderRight: "1px solid #c4c4c4",
-  }}
->
-  <Typography variant="body2">
-    {lead.created_at
-      ? new Date(lead.created_at).toLocaleString("en-GB", {
-          day: "2-digit",
-          month: "2-digit",
-          year: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: true,
-        })
-      : "—"}
-  </Typography>
-
-  <Typography variant="body2" color="text.secondary">
-    {lead.updated_at
-      ? new Date(lead.updated_at).toLocaleString("en-GB", {
-          day: "2-digit",
-          month: "2-digit",
-          year: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: true,
-        })
-      : "—"}
-  </Typography>
-</TableCell>
-<TableCell
-  sx={{
-    position: "sticky",
-    left: STICKY_COL.name.left,
-    width: STICKY_COL.name.width,
-    zIndex: 1,
-    bgcolor: `${statusRowColor(lead.status)} !important`,
-    whiteSpace: "nowrap",
-    borderRight: "1px solid #c4c4c4",
-  }}
->
-  {lead.lead_name}
-</TableCell>                 
-<TableCell
-  sx={{
-    position: "sticky",
-    left: STICKY_COL.mobile.left,
-    width: STICKY_COL.mobile.width,
-    zIndex: 1,
-    bgcolor: `${statusRowColor(lead.status)} !important`,
-    whiteSpace: "nowrap",
-    borderRight: "1px solid #c4c4c4",
-  }}
->
-  {lead.contact_number}
-</TableCell>
-<TableCell
-  sx={{
-    pl: 3,
-    width: 320,
-    whiteSpace: "nowrap",
-  }}
->
-  {lead.email || "—"}
-</TableCell>
-                  <TableCell sx={{ pl: 2 }}>
-  {(lead.interested_countries || []).map((c) => (
-    <Chip key={c} label={c} size="small" sx={{ mr: 0.5, mb: 0.5 }} />
-  ))}
-</TableCell>
-                  <TableCell>{lead.service_type || "—"}</TableCell>
-                  <TableCell>{lead.source}</TableCell>
-                  <TableCell sx={{ width: 300, minWidth: 300 }}>
-                    <select
-                      value={lead.status || "New"}
-                      onChange={(e) => handleStatusChange(lead.id, e.target.value)}
-                      style={{
-                        width: "100%",
-                        maxWidth: 290,
-                        padding: "6px 12px",
-                        fontSize: "14px",
-                        fontWeight: 600,
-                        color: statusColorFor(lead.status || "New"),
-                        backgroundColor: "#fff",
-                        border: "1px solid #c4c4c4",
-                        borderRadius: "4px",
-                        cursor: "pointer",
-                      }}
-                    >
-                      {STATUS_OPTIONS.map((s) => <option key={s} value={s}>{s}</option>)}
-                    </select>
-                  </TableCell>
-                  <TableCell>{lead.assigned_by_name || "—"}</TableCell>
-                  <TableCell>{lead.assigned_to_name || "Not Assigned"}</TableCell>
-                  <TableCell>
-                    <SlaCountdown deadline={lead.sla_deadline} status={lead.status} />
-                  </TableCell>
-                  <TableCell>
-                    <Stack
-  direction="row"
-  spacing={0.5}
-  alignItems="center"
->
-                      <Button
-  size="small"
-  variant="outlined"
-  startIcon={<HistoryIcon fontSize="small" />}
-  onClick={() => openHistory(lead)}
-  sx={{
-    textTransform: "none",
-    height: 32,
-    minWidth: "auto",
-    px: 1,
-    borderRadius: 1,
-  }}
->
-  History
-</Button>
-                      {/* Assumption: backend GET /leads should also return
-                          notes_count per lead. Falls back to 0 if missing. */}
-                      <Button
-  size="small"
-  variant="outlined"
-  startIcon={<StickyNote2Icon fontSize="small" />}
-  onClick={() => {
-    setNotesLead(lead);
-    setNotesOpen(true);
-  }}
-  sx={{
-    textTransform: "none",
-    minWidth: "auto",
-    px: 1,
-    height: 32,
-    borderRadius: 1,
-    display: "flex",
-    alignItems: "center",
-    gap: 0.5,
-  }}
->
-  <span>Notes</span>
-
-  <Box
-    sx={{
-      width: 16,
-      height: 16,
-      borderRadius: "3px",
-      bgcolor: "#1a2472",
-      color: "#fff",
-      fontSize: "10px",
-      fontWeight: 700,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      lineHeight: 1,
-    }}
-  >
-    {lead.notes_count || 0}
-  </Box>
-</Button>
-                    </Stack>
-                  </TableCell>
-                  <TableCell>{lead.branch || "—"}</TableCell>
-                  {/* No remarks/comments system exists in the backend yet — this
-                      column is a placeholder so the layout matches the reference.
-                      Tell me if you want a real "Add Remark" feature built
-                      (needs a small new table + API, not wired up yet). */}
-                  <TableCell>{lead.last_remark || "—"}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         </TableContainer>
       )}
+
+      {!loading && (
+        <TablePagination
+          component="div"
+          count={totalLeadCount}
+          page={page}
+          onPageChange={(_, nextPage) => setPage(nextPage)}
+          rowsPerPage={rowsPerPage}
+          onRowsPerPageChange={(event) => {
+            setRowsPerPage(Number(event.target.value));
+            setPage(0);
+          }}
+          rowsPerPageOptions={[25, 50, 100]}
+          sx={{ mt: 1.25, border: "1px solid #e2e8f0", borderRadius: 2, bgcolor: "#fff", "& .MuiTablePagination-toolbar": { minHeight: 48, px: 1.5 }, "& .MuiTablePagination-selectLabel, & .MuiTablePagination-displayedRows": { color: "#64748b", fontSize: 13 } }}
+        />
+      )}
       </>
       )}
+
+      <LeadDrawer
+        lead={drawerLead}
+        onClose={() => setDrawerLead(null)}
+        onFollowup={(l) => { setFollowupLead(l); setFollowupOpen(true); }}
+        onNotes={(l) => { setNotesLead(l); setNotesOpen(true); }}
+        onChanged={fetchLeads}
+      />
 
       <AssignEnquiryDialog
         open={assignOpen}
@@ -3244,6 +4379,38 @@ const [statusFilter, setStatusFilter] = useState("All");
         open={calendarOpen}
         onClose={() => setCalendarOpen(false)}
       />
+
+      <Dialog open={excelDialogOpen} onClose={() => setExcelDialogOpen(false)} maxWidth="md" fullWidth>
+        <DialogTitle>Download Leads Excel</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            Combine any filters. Leave a field unselected to include all matching leads.
+          </Typography>
+          <LeadFiltersForm
+            filters={leadFilters}
+            onChange={setLeadFilters}
+            employeeOptions={exportEmployeeOptions}
+            isChairman={isChairman}
+            search={search}
+            onSearchChange={setSearch}
+            showClear
+            showSearch
+          />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setExcelDialogOpen(false)}>Cancel</Button>
+          <Button
+            variant="contained"
+            onClick={downloadLeadsExcel}
+            disabled={downloading}
+            startIcon={<DownloadIcon />}
+            sx={{ bgcolor: "#F5820C", "&:hover": { bgcolor: "#e67300" } }}
+          >
+            {downloading ? "Preparing Excel..." : "Download Excel"}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
     </Box>
   );
 }

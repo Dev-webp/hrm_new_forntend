@@ -2,8 +2,8 @@
 import { CALENDAR_STATUS_COLORS } from "./calendarStatusColors";
 import { formatTime12Hour } from "./timeFormat";
 
-const LATE_LOGIN_START_MINUTES = 10 * 60 + 15;
-const HALF_DAY_LOGIN_START_MINUTES = 10 * 60 + 30;
+const LATE_LOGIN_START_MINUTES = 10 * 60 + 16;
+const HALF_DAY_LOGIN_START_MINUTES = 10 * 60 + 31;
 
 export const ATTENDANCE_BRANCH_MENU = [
   { value: "all", label: "🌍 All Branches (Consolidated)" },
