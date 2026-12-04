@@ -97,7 +97,7 @@ const DEPARTMENTS = [
   { label: "Forex Enquiries", subOptions: [] },
 ];
 
-const COUNTRIES = [
+export const COUNTRIES = [
   "Afghanistan",
   "Albania",
   "Algeria",
@@ -1077,6 +1077,28 @@ function AddEnquiryForm({ onSaved, isChairman }) {
             </BoxedField>
           </Grid>
 
+          <Grid item xs={12} sm={6} md={4}>
+            <BoxedField icon={<PublicIcon fontSize="small" />} label="Interested Country">
+              <TextField
+                select
+                variant="standard"
+                fullWidth
+                sx={boxedFieldSx}
+                value={form.interested_countries[0] || ""}
+                onChange={(e) =>
+                  setForm({ ...form, interested_countries: e.target.value ? [e.target.value] : [] })
+                }
+                SelectProps={{ displayEmpty: true }}
+                InputProps={{ disableUnderline: true }}
+              >
+                <MenuItem value=""><em>Select Country</em></MenuItem>
+                {COUNTRIES.map((c) => (
+                  <MenuItem key={c} value={c}>{c}</MenuItem>
+                ))}
+              </TextField>
+            </BoxedField>
+          </Grid>
+
           {/* NEW — Direct Assign, chairman/mis-executive only. Leave blank
               for normal round-robin behaviour (unchanged for everyone else). */}
           {isChairman && (
@@ -1144,7 +1166,7 @@ function AddEnquiryForm({ onSaved, isChairman }) {
                 setForm({
                   ...form,
                   service_type: dept,
-                  interested_countries: subOpt ? [subOpt] : [],
+                  interested_countries: subOpt ? [subOpt] : form.interested_countries,
                 })
               }
             />
@@ -1160,8 +1182,6 @@ function AddEnquiryForm({ onSaved, isChairman }) {
             </BoxedField>
           </Grid>
 
-          {/* Interested Country — full width row, own box, matches reference */}
-         
         </Grid>
 
         <Divider sx={{ my: 3 }} />
