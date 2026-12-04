@@ -61,7 +61,7 @@ export function isPresentLikeStatus(status) {
   );
 }
 
-function isGraceLateRecord(record = {}) {
+export function isGraceLateRecord(record = {}) {
   const raw = record.check_in_time || record.office_in || record.checkIn;
   if (!raw) return false;
   const [h, m] = String(raw).slice(0, 5).split(":").map(Number);
