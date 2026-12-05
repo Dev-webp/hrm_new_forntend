@@ -815,7 +815,7 @@ function AddEnquiryForm({ onSaved, isChairman }) {
       const currentUser = getCurrentUser();
       const userId = currentUser.id || currentUser.userId || currentUser._id;
       // If not chairman, assign lead directly to the creator (skip round-robin)
-      const directAssignStaffId = !isChairman ? userId : undefined;
+      const directAssignStaffId = !isChairman ? userId : (form.direct_assign_staff_id || undefined);
       const res = await fetch(`${API}/leads`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeader() },
@@ -1221,9 +1221,15 @@ function AssignEnquiryDialog({ open, onClose, selectedIds, onAssigned }) {
       .catch(() => {});
   }, [open]);
 
-  const staffForBranch = branch
-    ? staffList.filter((s) => !s.location || s.location === branch)
-    : staffList;
+  const isInactive = (s) => String(s.status || "active").toLowerCase() !== "active";
+  const staffForBranch = staffList
+    .slice()
+    .sort((a, b) =>
+      Number(isInactive(a)) - Number(isInactive(b)) ||
+      Number(!!b.is_online) - Number(!!a.is_online) ||
+      Number(String(b.location || "") === String(branch || "")) - Number(String(a.location || "") === String(branch || "")) ||
+      String(a.name || "").localeCompare(String(b.name || ""))
+    );
 
   const doAssign = async () => {
     setSaving(true);
@@ -1308,7 +1314,21 @@ function AssignEnquiryDialog({ open, onClose, selectedIds, onAssigned }) {
                   }
                 >
                   {staffForBranch.map((s) => (
-                    <MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>
+                    <MenuItem key={s.id} value={s.id} disabled={isInactive(s)}>
+                      <Box sx={{ display: "flex", alignItems: "center", gap: 1, width: "100%" }}>
+                        <Box
+                          title={isInactive(s) ? "Inactive" : s.is_online ? "Online" : "Offline"}
+                          sx={{
+                            width: 8, height: 8, borderRadius: "50%", flexShrink: 0,
+                            bgcolor: isInactive(s) ? "#e2e8f0" : s.is_online ? "#16a34a" : "#cbd5e1",
+                          }}
+                        />
+                        <span>{s.name}</span>
+                        {isInactive(s) && (
+                          <Typography variant="caption" sx={{ ml: "auto", color: "#94a3b8" }}>Inactive</Typography>
+                        )}
+                      </Box>
+                    </MenuItem>
                   ))}
                 </Select>
               </FormControl>
