@@ -3679,6 +3679,7 @@ function LeadManagement() {
     return openWalkIn ? 8 : (isChairman ? 4 : 1);
   }); // 0 = Add Enquiry, 1 = View Enquiry
   const [drawerLead, setDrawerLead] = useState(null); // NEW — lead panel
+  const [editLead, setEditLead] = useState(null); // lead being edited in EditLeadDialog
   const [colsAnchor, setColsAnchor] = useState(null); // Columns menu
   const [listCols, setListCols] = useState(() => {
     try {
@@ -4334,13 +4335,24 @@ function LeadManagement() {
                     </TableCell>
                   ))}
                   <TableCell align="right" sx={{ bgcolor: "transparent !important" }}>
-                    <Button
-                      size="small" variant="outlined"
-                      onClick={(e) => { e.stopPropagation(); setDrawerLead(lead); }}
-                      sx={{ textTransform: "none", minHeight: 36, borderColor: "#BCC9D6", color: "#174A85" }}
-                    >
-                      Open
-                    </Button>
+                    <Stack direction="row" spacing={0.5} justifyContent="flex-end">
+                      {isChairman && (
+                        <Button
+                          size="small" variant="outlined"
+                          onClick={(e) => { e.stopPropagation(); setEditLead(lead); }}
+                          sx={{ textTransform: "none", minHeight: 36, borderColor: "#BCC9D6", color: "#174A85" }}
+                        >
+                          Edit
+                        </Button>
+                      )}
+                      <Button
+                        size="small" variant="outlined"
+                        onClick={(e) => { e.stopPropagation(); setDrawerLead(lead); }}
+                        sx={{ textTransform: "none", minHeight: 36, borderColor: "#BCC9D6", color: "#174A85" }}
+                      >
+                        Open
+                      </Button>
+                    </Stack>
                   </TableCell>
                 </TableRow>
               ))}
@@ -4366,6 +4378,8 @@ function LeadManagement() {
       )}
       </>
       )}
+
+      <EditLeadDialog lead={editLead} onClose={() => setEditLead(null)} onSaved={() => { setEditLead(null); fetchLeads(); }} />
 
       <LeadDrawer
         lead={drawerLead}
@@ -4436,3 +4450,91 @@ function LeadManagement() {
 }
 
 export default LeadManagement;
+// ── Edit Lead dialog — basic contact details ──────────────────────────────
+function EditLeadDialog({ lead, onClose, onSaved }) {
+  const [form, setForm] = useState({ lead_name: "", contact_number: "", alternate_contact_number: "", email: "", gender: "", source: "", interested_countries: [] });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!lead) return;
+    setForm({
+      lead_name: lead.lead_name || "",
+      contact_number: lead.contact_number || "",
+      alternate_contact_number: lead.alternate_contact_number || "",
+      email: lead.email || "",
+      gender: lead.gender || "",
+      source: lead.source || "",
+      interested_countries: Array.isArray(lead.interested_countries) ? lead.interested_countries : [],
+    });
+    setError("");
+  }, [lead]);
+
+  if (!lead) return null;
+  const set = (f) => (e) => setForm((c) => ({ ...c, [f]: e.target.value }));
+  const ic = Array.isArray(form.interested_countries) ? form.interested_countries[0] || "" : "";
+
+  const save = async () => {
+    setSaving(true); setError("");
+    try {
+      const res = await fetch(`${API}/leads/${lead.id}/details`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", ...authHeader() },
+        body: JSON.stringify({ ...form, interested_countries: ic ? [ic] : [] }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || "Failed to update lead");
+      onSaved();
+    } catch (err) { setError(err.message); }
+    finally { setSaving(false); }
+  };
+
+  return (
+    <Dialog open={Boolean(lead)} onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle sx={{ fontWeight: 700 }}>Edit Lead</DialogTitle>
+      <DialogContent>
+        {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+        <Grid container spacing={2} sx={{ mt: 0.5 }}>
+          <Grid item xs={12} sm={6}>
+            <TextField fullWidth size="small" label="Lead Name *" value={form.lead_name} onChange={set("lead_name")} />
+          </Grid>
+          <Grid item xs={12} sm={6}>
+            <TextField fullWidth size="small" label="Contact Number" value={form.contact_number} onChange={set("contact_number")} />
+          </Grid>
+          <Grid item xs={12} sm={6}>
+            <TextField fullWidth size="small" label="Alternate Contact" value={form.alternate_contact_number} onChange={set("alternate_contact_number")} />
+          </Grid>
+          <Grid item xs={12} sm={6}>
+            <TextField fullWidth size="small" label="Email" value={form.email} onChange={set("email")} />
+          </Grid>
+          <Grid item xs={12} sm={6}>
+            <TextField select fullWidth size="small" label="Gender" value={form.gender} onChange={set("gender")} SelectProps={{ displayEmpty: true }}>
+              <MenuItem value=""><em>Select</em></MenuItem>
+              <MenuItem value="Male">Male</MenuItem>
+              <MenuItem value="Female">Female</MenuItem>
+              <MenuItem value="Other">Other</MenuItem>
+            </TextField>
+          </Grid>
+          <Grid item xs={12} sm={6}>
+            <TextField select fullWidth size="small" label="Source" value={form.source} onChange={set("source")} SelectProps={{ displayEmpty: true }}>
+              <MenuItem value=""><em>Select</em></MenuItem>
+              {SOURCES.map((s) => <MenuItem key={s} value={s}>{s}</MenuItem>)}
+            </TextField>
+          </Grid>
+          <Grid item xs={12}>
+            <TextField select fullWidth size="small" label="Interested Country" value={ic} onChange={(e) => setForm((c) => ({ ...c, interested_countries: e.target.value ? [e.target.value] : [] }))} SelectProps={{ displayEmpty: true }}>
+              <MenuItem value=""><em>Select Country</em></MenuItem>
+              {COUNTRIES.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
+            </TextField>
+          </Grid>
+        </Grid>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2 }}>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button variant="contained" onClick={save} disabled={saving || !form.lead_name.trim()}>
+          {saving ? "Saving..." : "Save"}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
