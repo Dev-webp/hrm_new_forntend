@@ -1,7 +1,10 @@
 import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { Box, IconButton, Badge, Paper, Typography, Button } from "@mui/material";
 import AssignmentIndIcon from "@mui/icons-material/AssignmentInd";
 import { useInvoiceAuth } from "../context/InvoiceAuthContext";
+import { getStoredUser } from "../utils/auth";
+import { ROLE_BASE_PATH } from "../config/navConfig";
 
 const INVOICE_API_URL = import.meta.env.VITE_INVOICE_API_URL || "http://localhost:5000/api";
 
@@ -36,6 +39,9 @@ const playNotificationSound = () => {
 //      URL, matching the rest of the integrated app.
 export default function AssignmentNotifier() {
   const { ready, token, user } = useInvoiceAuth();
+  const navigate = useNavigate();
+  const hrmsRole = getStoredUser()?.role;
+  const leadsPath = `${ROLE_BASE_PATH[hrmsRole] || "/admin"}/crm/leads`;
   const [assignments, setAssignments] = useState([]);
   const [unseenCount, setUnseenCount] = useState(0);
   const [open, setOpen] = useState(false);
@@ -51,24 +57,42 @@ export default function AssignmentNotifier() {
   const fetchNew = async () => {
     if (!token) return;
     try {
-      const res = await fetch(`${INVOICE_API_URL}/leads/assignments/new`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await res.json();
-      if (!data.success) return;
+      const [leadRes, walkInRes] = await Promise.all([
+        fetch(`${INVOICE_API_URL}/leads/assignments/new`, {
+          headers: { Authorization: `Bearer ${token}` },
+        }).then((r) => r.json()),
+        fetch(`${INVOICE_API_URL}/walk-ins/assignments/new`, {
+          headers: { Authorization: `Bearer ${token}` },
+        }).then((r) => r.json()),
+      ]);
+      const leadData = leadRes?.success ? leadRes : null;
+      const walkInData = walkInRes?.success ? walkInRes : null;
+      if (!leadData && !walkInData) return;
 
-      const newOnes = data.assignments || [];
+      const newOnes = [
+        ...((leadData?.assignments) || []).map((item) => ({ ...item, notification_type: "lead" })),
+        ...((walkInData?.assignments) || []).map((item) => ({ ...item, notification_type: "walk-in" })),
+      ];
       newOnes.forEach((a) => {
         if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-          new Notification("New Lead Assigned", {
-            body: `${a.lead_name} has been assigned to you.`,
+          new Notification(a.notification_type === "walk-in" ? "New Walk-In Assigned" : "New Lead Assigned", {
+            body: a.notification_type === "walk-in"
+              ? `${a.lead_name} checked in for ${a.service_type || a.purpose || "walk-in"}. Please accept the walk-in.`
+              : `${a.lead_name} has been assigned to you.`,
           });
           playNotificationSound();
         }
-        fetch(`${INVOICE_API_URL}/leads/assignments/${a.history_id}/notified`, {
-          method: "PUT",
-          headers: { Authorization: `Bearer ${token}` },
-        }).catch(() => {});
+        if (a.notification_type === "walk-in") {
+          fetch(`${INVOICE_API_URL}/walk-ins/assignments/${a.id}/notified`, {
+            method: "PUT",
+            headers: { Authorization: `Bearer ${token}` },
+          }).catch(() => {});
+        } else {
+          fetch(`${INVOICE_API_URL}/leads/assignments/${a.history_id}/notified`, {
+            method: "PUT",
+            headers: { Authorization: `Bearer ${token}` },
+          }).catch(() => {});
+        }
       });
 
       if (newOnes.length > 0) {
@@ -126,7 +150,7 @@ export default function AssignmentNotifier() {
         >
           <Box sx={{ px: 2, py: 1.5, borderBottom: "1px solid #eee" }}>
             <Typography variant="subtitle2" fontWeight={700}>
-              Lead Assignments
+              Assignments &amp; Walk-Ins
             </Typography>
           </Box>
 
@@ -138,16 +162,39 @@ export default function AssignmentNotifier() {
             </Box>
           )}
 
-          {assignments.map((a) => (
-            <Box key={a.history_id} sx={{ px: 2, py: 1.5, borderBottom: "1px solid #f0f0f0" }}>
-              <Typography variant="body2" fontWeight={600}>
-                {a.lead_name}
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                Assigned {a.assigned_date ? new Date(a.assigned_date).toLocaleString("en-GB") : ""}
-              </Typography>
-            </Box>
-          ))}
+          {assignments.map((a) => {
+            const isWalkIn = a.notification_type === "walk-in";
+            return (
+              <Box
+                key={isWalkIn ? `walk-in-${a.id}` : `lead-${a.history_id}`}
+                onClick={() => {
+                  if (isWalkIn) {
+                    localStorage.setItem("vjc_open_leads_tab", "walk-in");
+                    window.dispatchEvent(new Event("vjc-open-walkin"));
+                  }
+                  navigate(leadsPath);
+                  setOpen(false);
+                  setUnseenCount(0);
+                }}
+                sx={{ px: 2, py: 1.5, borderBottom: "1px solid #f0f0f0", cursor: "pointer", "&:hover": { bgcolor: "#f5f8fc" } }}
+              >
+                <Typography variant="caption" color={isWalkIn ? "primary" : "text.secondary"} fontWeight={700}>
+                  {isWalkIn ? "WALK-IN — ACCEPT REQUIRED" : "LEAD ASSIGNMENT"}
+                </Typography>
+                <Typography variant="body2" fontWeight={600}>
+                  {a.lead_name}
+                </Typography>
+                {isWalkIn && (
+                  <Typography variant="caption" color="text.secondary" display="block">
+                    {a.purpose} · {a.service_type} · {a.contact_number}
+                  </Typography>
+                )}
+                <Typography variant="caption" color="text.secondary">
+                  Assigned {a.assigned_date ? new Date(a.assigned_date).toLocaleString("en-GB") : ""}
+                </Typography>
+              </Box>
+            );
+          })}
         </Paper>
       )}
     </Box>
