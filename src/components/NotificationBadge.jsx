@@ -101,6 +101,26 @@ export default function NotificationBadge({ type = "notifications" }) {
             console.error("CRM leads notification count error:", err);
             return { count: 0 };
           }
+        },
+        walkIns: async () => {
+          // Pending walk-ins assigned to me (Waiting/Assigned) from Invoice API
+          const token = localStorage.getItem("vjc_invoice_auth");
+          if (!token) return { count: 0 };
+          try {
+            const API = import.meta.env.VITE_INVOICE_API_URL || "http://localhost:5000/api";
+            const res = await fetch(`${API}/walk-ins/visits`, {
+              headers: { Authorization: `Bearer ${token}` },
+            });
+            const data = await res.json();
+            if (!data?.success) return { count: 0 };
+            const pending = (data.visits || []).filter((v) =>
+              ["waiting", "assigned"].includes(String(v.status || "").toLowerCase())
+            );
+            return { count: pending.length };
+          } catch (err) {
+            console.error("Walk-in notification count error:", err);
+            return { count: 0 };
+          }
         }
       };
       const data = await (loaders[type] || fetchUnreadCount)();

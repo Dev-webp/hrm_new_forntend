@@ -317,7 +317,10 @@ function UnifiedSidebar({ role = "admin" }) {
                       ) : path.includes("ops") || path.includes("cases") || path.includes("audit") ? (
                         <NotificationBadge type="ops" />
                       ) : path.includes("leads") && !path.includes("ops") ? (
-                        <NotificationBadge type="crmLeads" />
+                        <>
+                          <NotificationBadge type="crmLeads" />
+                          <NotificationBadge type="walkIns" />
+                        </>
                       ) : null}
                     </NavLink>
 
