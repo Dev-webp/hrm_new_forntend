@@ -3863,7 +3863,89 @@ function LeadManagement() {
     }
   };
 
+  // Follow-up activity: what staff RECORDED on the chosen day(s), with the text, not entries merely scheduled for that day
+  const downloadFollowupActivity = async () => {
+    const hasDay = Boolean(leadFilters.followupDate);
+    const hasRange = leadFilters.dateMode === "range" && leadFilters.startDate && leadFilters.endDate;
+    let dateFrom;
+    let dateTo;
+    if (hasDay) {
+      dateFrom = dateTo = leadFilters.followupDate;
+    } else if (hasRange) {
+      dateFrom = leadFilters.startDate;
+      dateTo = leadFilters.endDate;
+    } else if (leadFilters.month) {
+      const [y, m] = leadFilters.month.split("-").map(Number);
+      dateFrom = `${leadFilters.month}-01`;
+      dateTo = `${leadFilters.month}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
+    } else {
+      alert("Choose a follow-up date or a date range to download follow-up activity.");
+      return;
+    }
+    setDownloading(true);
+    try {
+      const params = new URLSearchParams({ dateFrom, dateTo });
+      leadFilters.employees.forEach((employeeId) => params.append("employees", employeeId));
+      const response = await fetch(`${API}/leads/followup-activity?${params}`, { headers: authHeader() });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.message || "Failed to fetch follow-up activity");
+      const rows = data.rows || [];
+      if (!rows.length) {
+        alert("No follow-up was recorded for these dates.");
+        return;
+      }
+      const { default: ExcelJS } = await import("exceljs");
+      const headers = [
+        "Recorded on", "Recorded by", "Lead", "Mobile", "Service", "Type",
+        "Follow-up text", "Scheduled for", "Status", "Completion remark",
+      ];
+      const workbook = new ExcelJS.Workbook();
+      const worksheet = workbook.addWorksheet("Follow-up activity", { views: [{ state: "frozen", ySplit: 1 }] });
+      worksheet.addRow(headers);
+      rows.forEach((r) => {
+        worksheet.addRow([
+          r.recorded_at ? new Date(r.recorded_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "",
+          r.recorded_by || "",
+          r.lead_name || "",
+          r.contact_number || "",
+          r.service_type || "",
+          r.entry_type || "",
+          r.remark || "",
+          [r.scheduled_date, r.scheduled_time].filter(Boolean).join(" "),
+          r.status || "",
+          r.completion_remark || "",
+        ]);
+      });
+      const headerRow = worksheet.getRow(1);
+      headerRow.font = { bold: true };
+      headerRow.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE8EEF7" } };
+      worksheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: headers.length } };
+      worksheet.columns = [
+        { width: 20 }, { width: 22 }, { width: 24 }, { width: 16 }, { width: 22 }, { width: 16 },
+        { width: 60 }, { width: 18 }, { width: 12 }, { width: 36 },
+      ];
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = dateFrom === dateTo ? `followup-activity_${dateFrom}.xlsx` : `followup-activity_${dateFrom}_to_${dateTo}.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch (err) {
+      console.error("Follow-up activity download error:", err);
+      alert(err.message || "Failed to download follow-up activity.");
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   const downloadLeadsExcel = async () => {
+    if (leadFilters.followup === "date" && leadFilters.followupDate) {
+      return downloadFollowupActivity();
+    }
+
     setDownloading(true);
     try {
       const params = buildLeadFilterParams(true);
