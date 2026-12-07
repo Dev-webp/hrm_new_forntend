@@ -297,7 +297,7 @@ const fileToBase64 = (file) =>
     reader.readAsDataURL(file);
   });
 
-function InvoiceDialog({ open, onClose, customer, onSuccess }) {
+export function InvoiceDialog({ open, onClose, customer, onSuccess, lead, forceDiscountOnly }) {
 const [form, setForm] = useState(EMPTY_INVOICE_FORM);
 const [loading, setLoading] = useState(false);
 const [invoiceErrors, setInvoiceErrors] = useState({});
@@ -333,18 +333,31 @@ const [services, setServices] = useState([]);
     setPaxList([{ name: customer.name }]);      // ✅ NEW — default pax = customer himself
     setExtraServices([]);  
      setPassThroughExpenses([]);                       // ✅ NEW
+  } else if (lead) {
+    // Opened from a lead's "Convert to Sale" / "Discount Request" button.
+    // No customer record is linked yet, so prefill the search with the lead's
+    // mobile number; staff picks (or creates) the matching customer.
+    setForm({
+      ...EMPTY_INVOICE_FORM,
+      serviceType: lead.service_type || "",
+    });
+    setSelectedCustomer(null);
+    setCustomerSearch(lead.contact_number || "");
+    setPaxList([{ name: lead.lead_name || "" }]);
+    setExtraServices([]);
+    setPassThroughExpenses([]);
   } else {
     setForm({ ...EMPTY_INVOICE_FORM });
     setCustomerSearch("");
     setSelectedCustomer(null);
     setPaxList([]);          // ✅ NEW
     setExtraServices([]);    // ✅ NEW
-     setPassThroughExpenses([]); 
+     setPassThroughExpenses([]);
   }
 
-    setDiscountOnly(false);
+    setDiscountOnly(!!forceDiscountOnly);
   setSearchOpen(false);
-}, [open, customer]);
+}, [open, customer, lead, forceDiscountOnly]);
 
 useEffect(() => {
   if (!open) return;
@@ -491,6 +504,7 @@ items: [
           notes: form.description,
           screenshot_base64: screenshotBase64,
           is_discount_only: discountOnly,
+          lead_id: lead?.id || null,
         }),
       });
       const result = await res.json();

@@ -5,6 +5,7 @@ import CallIcon from "@mui/icons-material/Call";
 import { SideDrawer, StatusChip, UI, WhatsAppIconButton, WhatsAppLink } from "./ui";
 import { LogDialog } from "./ContactAttemptTab";
 import { TimelineDialog } from "./RecyclingQueueTab";
+import { InvoiceDialog } from "./Customers";
 
 const API = import.meta.env.VITE_INVOICE_API_URL || import.meta.env.VITE_API_URL ||
   (["localhost", "127.0.0.1"].includes(window.location.hostname)
@@ -26,7 +27,7 @@ function Field({ label, children }) {
 }
 
 export default function LeadDrawer({ lead, onClose, onFollowup, onNotes, onChanged }) {
-  const [dlg, setDlg] = useState(null); // "attempt" | "timeline"
+  const [dlg, setDlg] = useState(null); // "attempt" | "timeline" | "discount" | "sale"
   const [busy, setBusy] = useState(false);
   const [hist, setHist] = useState({ loading: true, items: [], error: "" });
   const leadId = lead?.id;
@@ -91,9 +92,12 @@ export default function LeadDrawer({ lead, onClose, onFollowup, onNotes, onChang
         <Button variant="outlined" onClick={() => onFollowup?.(lead)} sx={btn}>Set Follow-up</Button>
         <Button variant="outlined" onClick={() => onNotes?.(lead)} sx={btn}>Notes ({lead.notes_count || 0})</Button>
         <Button variant="outlined" onClick={() => setDlg("timeline")} sx={btn}>Timeline</Button>
+        <Button variant="outlined" onClick={() => setDlg("discount")} sx={{ ...btn, borderColor: "#E3A648", color: "#7A4000" }}>Discount Request</Button>
+        <Button variant="contained" onClick={() => setDlg("sale")} sx={{ ...btn, bgcolor: UI.teal, "&:hover": { bgcolor: "#095a54" } }}>Convert to Sale</Button>
       </Stack>
       <Typography variant="caption" sx={{ color: UI.muted }}>
         Log Attempt is self-reported and saved with your name and server time. Change the status from the Status column in the list.
+        Discount Request and Convert to Sale follow the existing approval rules.
       </Typography>
 
       <Box sx={card}>
@@ -142,6 +146,24 @@ export default function LeadDrawer({ lead, onClose, onFollowup, onNotes, onChang
 
       {dlg === "attempt" && <LogDialog lead={lead} preset={{}} busy={busy} onClose={() => setDlg(null)} onSubmit={submitAttempt} />}
       {dlg === "timeline" && <TimelineDialog lead={lead} onClose={() => setDlg(null)} />}
+      {dlg === "discount" && (
+        <InvoiceDialog
+          open
+          lead={lead}
+          forceDiscountOnly
+          onClose={() => setDlg(null)}
+          onSuccess={() => { setDlg(null); onChanged?.(); }}
+        />
+      )}
+      {dlg === "sale" && (
+        <InvoiceDialog
+          open
+          lead={lead}
+          forceDiscountOnly={false}
+          onClose={() => setDlg(null)}
+          onSuccess={() => { setDlg(null); onChanged?.(); }}
+        />
+      )}
     </SideDrawer>
   );
 }
