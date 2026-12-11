@@ -1765,15 +1765,16 @@ function PendingAssignmentTab() {
         </Stack>
       );
       case "feedback": return (
-        <Box sx={{ display: "flex", alignItems: "center", gap: 1, maxWidth: 200, overflow: "hidden" }}>
-          <Typography sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1, maxWidth: 320 }}>
+          <Typography sx={{ flex: 1, minWidth: 0, whiteSpace: "normal", overflowWrap: "anywhere" }}>
             {lead.latest_feedback || "—"}
           </Typography>
           {lead.latest_feedback && (
             <IconButton
               size="small"
+              title="View lead feedback and history"
               onClick={(e) => { e.stopPropagation(); setDrawerLead(lead); }}
-              sx={{ opacity: 0, "&:hover": { opacity: 1 }, transition: "opacity 0.2s" }}
+              sx={{ flexShrink: 0 }}
             >
               <VisibilityIcon fontSize="small" />
             </IconButton>
@@ -4075,15 +4076,16 @@ function LeadManagement() {
         </Stack>
       );
       case "feedback": return (
-        <Box sx={{ display: "flex", alignItems: "center", gap: 1, maxWidth: 200, overflow: "hidden" }}>
-          <Typography sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1, maxWidth: 320 }}>
+          <Typography sx={{ flex: 1, minWidth: 0, whiteSpace: "normal", overflowWrap: "anywhere" }}>
             {lead.latest_feedback || "—"}
           </Typography>
           {lead.latest_feedback && (
             <IconButton
               size="small"
+              title="View lead feedback and history"
               onClick={(e) => { e.stopPropagation(); setDrawerLead(lead); }}
-              sx={{ opacity: 0, "&:hover": { opacity: 1 }, transition: "opacity 0.2s" }}
+              sx={{ flexShrink: 0 }}
             >
               <VisibilityIcon fontSize="small" />
             </IconButton>
