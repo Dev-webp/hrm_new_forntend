@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions,
   DialogContent, DialogTitle, Divider, Paper, Table, TableBody, TableCell,
@@ -88,6 +89,11 @@ function DetailField({ label, value }) {
 }
 
 export default function DiscountApprovals({ onViewDiscountReports }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const basePath = location.pathname.replace(/\/invoice\/discount-approvals.*$/, "");
+  const viewDiscountReports = onViewDiscountReports
+    || (() => navigate(`${basePath}/invoice/reports?report=discountAnalytics`));
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -235,8 +241,8 @@ export default function DiscountApprovals({ onViewDiscountReports }) {
       <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 3, gap: 2 }}>
         <Typography variant="h4" fontWeight="bold">Discount Approvals</Typography>
         <Box sx={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 1 }}>
-          {canViewDiscountReports && onViewDiscountReports && (
-            <Button variant="contained" onClick={onViewDiscountReports}>
+          {canViewDiscountReports && (
+            <Button variant="contained" onClick={viewDiscountReports}>
               View Discount Reports
             </Button>
           )}

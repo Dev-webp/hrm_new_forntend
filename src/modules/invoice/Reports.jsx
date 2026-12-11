@@ -1,11 +1,20 @@
 import { useState, useMemo, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import axios from "axios";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 
 const API = axios.create({
-  baseURL: import.meta.env.VITE_INVOICE_API_URL || "https://invoice.vjcoverseas.com/api",
+  baseURL: import.meta.env.VITE_INVOICE_API_URL || import.meta.env.VITE_API_URL || "https://invoice.vjcoverseas.com/api"
 });
-
 
 API.interceptors.request.use((config) => {
   const token = localStorage.getItem("vjc_invoice_auth");
@@ -24,6 +33,7 @@ const API_REPORT_MAP = {
   customerBalanceSummary: "/reports/customer-balance-summary",
   leadSourceReport:       "/reports/lead-source",         // NEW
   agentPerformanceReport: "/reports/agent-performance",   // NEW
+  discountAnalytics:      "/reports/discount-analytics",
 };
 
 // ─── Mock Data (for reports not yet connected — Expenses/Taxes/Projects/Activity) ──
@@ -88,6 +98,14 @@ const REPORT_CATEGORIES = [
     reports: [
       { id: "leadSourceReport", label: "Lead Source Report", desc: "Leads received per source (Google Ads, Facebook, Organic, Walk-ins)" },
       { id: "agentPerformanceReport", label: "Agent Performance Report", desc: "Leads closed and Red Flags per agent" },
+    ],
+  },
+  {
+    id: "discounts",
+    icon: "🏷️",
+    label: "Discount Management",
+    reports: [
+      { id: "discountAnalytics", label: "Discount Dashboard & Reports", desc: "Approvals, paid conversions, unpaid invoices, and consultant performance" },
     ],
   },
   {
@@ -181,14 +199,14 @@ function StatusBadge({ status }) {
   );
 }
 
-function Table({ columns, rows }) {
+function Table({ columns, rows, compact = false }) {
   return (
     <div style={{ overflowX: "auto" }}>
-      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
+      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: compact ? 12 : 14 }}>
         <thead>
           <tr style={{ background: "#f7f8fc" }}>
             {columns.map(c => (
-              <th key={c.key} style={{ padding: "10px 14px", textAlign: "left", color: "#888", fontWeight: 600, fontSize: 12, whiteSpace: "nowrap" }}>
+              <th key={c.key} style={{ padding: compact ? "9px 8px" : "10px 14px", textAlign: "left", color: "#888", fontWeight: 600, fontSize: compact ? 11 : 12, whiteSpace: "nowrap" }}>
                 {c.label}
               </th>
             ))}
@@ -201,7 +219,7 @@ function Table({ columns, rows }) {
           {rows.map((row, i) => (
             <tr key={i} style={{ borderTop: "1px solid #f0f0f0" }}>
               {columns.map(c => (
-                <td key={c.key} style={{ padding: "11px 14px", color: c.mono ? "#1a73e8" : "#333", fontWeight: c.bold ? 600 : 400 }}>
+                <td key={c.key} style={{ padding: compact ? "9px 8px" : "11px 14px", color: c.mono ? "#1a73e8" : "#333", fontWeight: c.bold ? 600 : 400 }}>
                   {c.badge ? <StatusBadge status={row[c.key]} /> : c.currency ? fmt(row[c.key]) : row[c.key]}
                 </td>
               ))}
@@ -223,26 +241,30 @@ function ReportView({ reportId, onBack }) {
   const [spYear, setSpYear]   = useState(String(new Date().getFullYear()));
   const [spMonth, setSpMonth] = useState("all");
   const [spDay, setSpDay]     = useState("all");
+  const [consultantFilter, setConsultantFilter] = useState("all");
 
   const apiPath = API_REPORT_MAP[reportId];
   const isSalesPersonReport =
     reportId === "salesBySalesPerson" ||
     reportId === "leadSourceReport" ||
     reportId === "agentPerformanceReport";
+  const isDiscountAnalytics = reportId === "discountAnalytics";
   useEffect(() => {
     if (!apiPath) return;
     let active = true;
     setLoading(true);
     setError("");
-    const params = isSalesPersonReport
+    const params = isDiscountAnalytics
+      ? { year: spYear }
+      : isSalesPersonReport
       ? { year: spYear, month: spMonth !== "all" ? spMonth : undefined, day: spDay !== "all" ? spDay : undefined }
       : { dateRange };
     API.get(apiPath, { params })
-      .then((res) => { if (active) setLiveData(res.data.data || []); })
+      .then((res) => { if (active) setLiveData(res.data.data || (isDiscountAnalytics ? {} : [])); })
       .catch(() => { if (active) setError("Failed to load report data.please check whether the backend is running."); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [reportId, dateRange, spYear, spMonth, spDay]);
+  }, [reportId, dateRange, spYear, spMonth, spDay, apiPath, isDiscountAnalytics, isSalesPersonReport]);
   const views = {
     // ✅ CONNECTED TO BACKEND
     salesByCustomer: () => (
@@ -451,6 +473,125 @@ function ReportView({ reportId, onBack }) {
       />
     ),
 
+    discountAnalytics: () => {
+      const report = liveData || {};
+      const summary = report.summary || {};
+      const consultants = report.consultants || [];
+      const statusFilters = [
+        { id: "all", label: "All" },
+        { id: "utilized", label: "Utilized (Paid)" },
+        { id: "failed", label: "Failed (Not Paid)" },
+        { id: "expired", label: "Expired" },
+      ];
+      const filteredConsultants = consultants
+        .filter(row => consultantFilter === "all" || Number(row[consultantFilter]) > 0)
+        .map(row => ({ ...row, conversion: `${Number(row.conversionRate || 0)}%` }));
+      const countCards = [
+        { label: "Total Requests", value: summary.totalRequests, color: "#314e89" },
+        { label: "Approved", value: summary.approved, color: "#27864b" },
+        { label: "Rejected", value: summary.rejected, color: "#cc4545" },
+        { label: "Pending", value: summary.pending, color: "#bd8616" },
+        { label: "Utilized (Paid)", value: summary.utilized, color: "#27864b" },
+        { label: "Failed (Not Paid)", value: summary.failed, color: "#cc4545" },
+        { label: "Expired", value: summary.expired, color: "#bd8616" },
+      ];
+      const amountCards = [
+        { label: "Total Approved Discounts", value: fmt(summary.totalApprovedDiscounts), color: "#1a73e8" },
+        { label: "Discounts Utilized", value: fmt(summary.utilizedDiscounts), color: "#27864b" },
+        { label: "Discounted Sales", value: fmt(summary.discountedSales), color: "#1a73e8" },
+        { label: "Conversion Rate", value: `${Number(summary.conversionRate || 0)}%`, color: "#27864b" },
+      ];
+      const cardStyle = {
+        background: "#fff",
+        border: "1px solid #e8edf4",
+        borderRadius: 11,
+        padding: "11px 10px",
+        minWidth: 0,
+        boxShadow: "0 2px 8px rgba(34, 57, 91, 0.045)",
+      };
+
+      return (
+        <div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 8, marginBottom: 12 }}>
+            {countCards.map(card => (
+              <div key={card.label} style={{ ...cardStyle, borderTop: `3px solid ${card.color}` }}>
+                <div style={{ fontSize: 10, lineHeight: 1.3, color: "#68778d", minHeight: 28 }}>{card.label}</div>
+                <div style={{ color: card.color, fontSize: 21, lineHeight: 1.15, fontWeight: 750 }}>{Number(card.value || 0).toLocaleString("en-IN")}</div>
+              </div>
+            ))}
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 8, marginBottom: 18 }}>
+            {amountCards.map(card => (
+              <div key={card.label} style={{ ...cardStyle, borderTop: `3px solid ${card.color}` }}>
+                <div style={{ fontSize: 10, lineHeight: 1.3, color: "#68778d", minHeight: 28 }}>{card.label}</div>
+                <div style={{ color: card.color, fontSize: 19, lineHeight: 1.2, fontWeight: 750 }}>{card.value}</div>
+              </div>
+            ))}
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 14 }}>
+            <section style={{ border: "1px solid #e8edf4", borderRadius: 12, padding: "16px 14px", background: "#fff", boxShadow: "0 2px 8px rgba(34, 57, 91, 0.045)" }}>
+              <h3 style={{ margin: "0 0 14px", fontSize: 15, color: "#26334a" }}>Monthly Approvals vs Utilized (Paid)</h3>
+              <ResponsiveContainer width="100%" height={280}>
+                <BarChart data={report.monthly || []} margin={{ top: 4, right: 8, left: -18, bottom: 4 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="month" tick={{ fontSize: 11 }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                  <Tooltip />
+                  <Legend />
+                  <Bar dataKey="approved" name="Approved" fill="#3977cf" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="utilized" name="Utilized (Paid)" fill="#38a169" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </section>
+
+            <section style={{ border: "1px solid #e8edf4", borderRadius: 12, padding: "16px 14px", background: "#fff", boxShadow: "0 2px 8px rgba(34, 57, 91, 0.045)" }}>
+              <h3 style={{ margin: "0 0 12px", fontSize: 15, color: "#26334a" }}>Consultant-wise Discount Report</h3>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 7, marginBottom: 12 }}>
+                {statusFilters.map(filter => (
+                  <button
+                    key={filter.id}
+                    type="button"
+                    onClick={() => setConsultantFilter(filter.id)}
+                    style={{
+                      border: consultantFilter === filter.id ? "1px solid #1a73e8" : "1px solid #dfe3e9",
+                      background: consultantFilter === filter.id ? "#eaf2ff" : "#fff",
+                      color: consultantFilter === filter.id ? "#1a73e8" : "#555",
+                      borderRadius: 18,
+                      padding: "6px 11px",
+                      cursor: "pointer",
+                      fontSize: 11,
+                      fontWeight: 600,
+                    }}
+                  >
+                    {filter.label}
+                  </button>
+                ))}
+              </div>
+              <Table
+                compact
+                columns={[
+                  { key: "consultant", label: "Consultant", mono: true },
+                  { key: "requests", label: "Requests" },
+                  { key: "approved", label: "Approved" },
+                  { key: "utilized", label: "Paid" },
+                  { key: "failed", label: "Failed" },
+                  { key: "expired", label: "Expired" },
+                  { key: "conversion", label: "Conversion" },
+                ]}
+                rows={filteredConsultants}
+              />
+            </section>
+          </div>
+          <p style={{ margin: "14px 0 0", color: "#7b8493", fontSize: 11, lineHeight: 1.6 }}>
+            Utilized means the linked invoice is fully paid. Failed means an invoice exists with an outstanding balance.
+            Expired means the approval expired before an invoice was created. Summary and consultant totals are all-time;
+            the chart shows the selected year.
+          </p>
+        </div>
+      );
+    },
+
     expenseDetails: () => (
       <Table
         columns={[
@@ -568,24 +709,58 @@ function ReportView({ reportId, onBack }) {
   return (
     <div>
       {/* Back + Header */}
-      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 22 }}>
+      <div style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 14,
+        marginBottom: 18,
+        ...(isDiscountAnalytics ? {
+          padding: "16px 18px",
+          background: "linear-gradient(120deg, #ffffff 0%, #f3f7ff 100%)",
+          border: "1px solid #e5ebf5",
+          borderRadius: 14,
+          boxShadow: "0 3px 12px rgba(34, 57, 91, 0.06)",
+        } : {}),
+      }}>
         <button onClick={onBack} style={{
-          background: "none", border: "1px solid #ddd", borderRadius: 8,
-          padding: "7px 14px", cursor: "pointer", fontSize: 13, color: "#555", fontWeight: 600
+          background: "#fff",
+          border: "1px solid #dce3ee",
+          borderRadius: 9,
+          padding: "8px 13px",
+          cursor: "pointer",
+          fontSize: 13,
+          color: "#43536d",
+          fontWeight: 600,
+          whiteSpace: "nowrap",
         }}>← Back</button>
         <div>
-          <div style={{ fontSize: 11, color: "#aaa", textTransform: "uppercase", letterSpacing: 1 }}>{categoryLabel}</div>
-          <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700, color: "#1a1a2e" }}>{reportLabel}</h2>
+          <div style={{ fontSize: 10, color: "#6d83a6", textTransform: "uppercase", letterSpacing: 1.2, fontWeight: 700 }}>{categoryLabel}</div>
+          <h2 style={{ margin: "2px 0 0", fontSize: 21, lineHeight: 1.25, fontWeight: 750, color: "#1c2b43" }}>{reportLabel}</h2>
         </div>
       </div>
 
       {/* Date Range + Export Bar */}
       <div style={{
-        display: "flex", gap: 12, marginBottom: 20, alignItems: "center",
-        background: "#fff", borderRadius: 10, padding: "12px 18px",
-        boxShadow: "0 1px 4px rgba(0,0,0,0.06)", flexWrap: "wrap"
+        display: "flex",
+        gap: 10,
+        marginBottom: 18,
+        alignItems: "center",
+        background: "#fff",
+        border: "1px solid #e8edf4",
+        borderRadius: 12,
+        padding: "12px 14px",
+        boxShadow: "0 2px 8px rgba(34, 57, 91, 0.04)",
+        flexWrap: "wrap",
       }}>
-       {isSalesPersonReport ? (
+       {isDiscountAnalytics ? (
+          <>
+            <span style={{ fontSize: 12, color: "#52627a", fontWeight: 700 }}>Chart year</span>
+            <select value={spYear} onChange={e => setSpYear(e.target.value)} style={{ padding: "7px 10px", borderRadius: 8, border: "1px solid #dce3ee", fontSize: 13, color: "#26364d", background: "#fff" }}>
+              {Array.from({ length: 10 }, (_, i) => new Date().getFullYear() - 5 + i).map(y => <option key={y} value={y}>{y}</option>)}
+            </select>
+            <span title="Summary and consultant totals are all-time." style={{ fontSize: 11, color: "#7b8799", whiteSpace: "nowrap" }}>All-time totals</span>
+          </>
+        ) : isSalesPersonReport ? (
           <>
             <span style={{ fontSize: 13, color: "#888", fontWeight: 600 }}>Year:</span>
             <select value={spYear} onChange={e => setSpYear(e.target.value)} style={{ padding: "6px 12px", borderRadius: 7, border: "1px solid #ddd", fontSize: 13 }}>
@@ -618,23 +793,25 @@ function ReportView({ reportId, onBack }) {
         )}
         <div style={{ flex: 1 }} />
         <button style={{
-          padding: "7px 18px", borderRadius: 7, border: "1px solid #34a853",
-          color: "#34a853", background: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer"
+          padding: "7px 9px", borderRadius: 8, border: "1px solid #dce3ee",
+          color: "#43536d", background: "#fff", fontSize: 11, fontWeight: 650, cursor: "pointer"
         }}>⬇ Export CSV</button>
         <button style={{
-          padding: "7px 18px", borderRadius: 7, border: "1px solid #ea4335",
-          color: "#ea4335", background: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer"
+          padding: "7px 9px", borderRadius: 8, border: "1px solid #dce3ee",
+          color: "#43536d", background: "#fff", fontSize: 11, fontWeight: 650, cursor: "pointer"
         }}>⬇ Export PDF</button>
         <button style={{
-          padding: "7px 18px", borderRadius: 7, border: "none",
-          color: "#fff", background: "#1a73e8", fontSize: 13, fontWeight: 600, cursor: "pointer"
+          padding: "7px 10px", borderRadius: 8, border: "none",
+          color: "#fff", background: "#2367d1", fontSize: 11, fontWeight: 700, cursor: "pointer"
         }}>🖨 Print</button>
       </div>
 
       {/* Report Content */}
       <div style={{
-        background: "#fff", borderRadius: 12, padding: "20px 24px",
-        boxShadow: "0 1px 6px rgba(0,0,0,0.07)"
+        background: isDiscountAnalytics ? "transparent" : "#fff",
+        borderRadius: 12,
+        padding: isDiscountAnalytics ? 0 : "20px 24px",
+        boxShadow: isDiscountAnalytics ? "none" : "0 1px 6px rgba(0,0,0,0.07)",
       }}>
         {apiPath && loading ? (
           <div style={{ textAlign: "center", padding: "60px 20px", color: "#bbb" }}>
@@ -657,13 +834,13 @@ function ReportView({ reportId, onBack }) {
 }
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
-export default function Reports() {
+export default function Reports({ initialReportId = null, onExitReport }) {
   const [searchParams] = useSearchParams();
   const [search, setSearch] = useState("");
   const [favorites, setFavorites] = useState(new Set(["salesByCustomer", "invoiceDetails"]));
-  const [activeReport, setActiveReport] = useState(null);
+  const [activeReport, setActiveReport] = useState(initialReportId);
 
-  // Check for report query parameter on mount
+  // Check for report query parameter on mount (deep links like ?report=salesBySalesPerson)
   useEffect(() => {
     const reportParam = searchParams.get('report');
     if (reportParam && !activeReport) {
@@ -699,8 +876,11 @@ export default function Reports() {
 
   if (activeReport) {
     return (
-      <div style={{ padding: "24px 28px", background: "#f7f8fc", minHeight: "100vh", fontFamily: "Inter, sans-serif" }}>
-        <ReportView reportId={activeReport} onBack={() => setActiveReport(null)} />
+      <div style={{ padding: "8px 0 24px", background: "#f7f8fc", minHeight: "100vh", fontFamily: "Inter, sans-serif" }}>
+        <ReportView
+          reportId={activeReport}
+          onBack={onExitReport || (() => setActiveReport(null))}
+        />
       </div>
     );
   }
