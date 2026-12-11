@@ -63,6 +63,7 @@ const AdminOverview = () => {
     crm: {
       totalLeads: 0,
       leadsCreatedToday: 0,
+      pendingDiscountApprovals: 0,
       leadsByStatus: {},
     },
     ops: {
@@ -377,7 +378,17 @@ const AdminOverview = () => {
       const leadsCreatedToday = Number(summary.received || summary.today || 0);
       const unassignedLeads = Number(summary.pending_assignment || summary.unassigned || 0);
 
-      console.log('[Executive Dashboard] CRM FINAL: totalLeads=', totalLeads, 'leadsCreatedToday=', leadsCreatedToday, 'unassignedLeads=', unassignedLeads, 'leadsByStatus=', leadsByStatus);
+      // Pending discount approval requests (chairman sees all; others see own)
+      let pendingDiscountApprovals = 0;
+      try {
+        const drRes = await INVOICE_API.get('/discount-requests', config);
+        const requests = drRes.data?.requests || drRes.data?.data || [];
+        pendingDiscountApprovals = requests.filter((r) => r.status === 'Pending').length;
+      } catch (drError) {
+        console.warn('[Executive Dashboard] discount-requests fetch failed:', drError.message);
+      }
+
+      console.log('[Executive Dashboard] CRM FINAL: totalLeads=', totalLeads, 'leadsCreatedToday=', leadsCreatedToday, 'unassignedLeads=', unassignedLeads, 'pendingDiscountApprovals=', pendingDiscountApprovals, 'leadsByStatus=', leadsByStatus);
 
       setData(prev => ({
         ...prev,
@@ -385,6 +396,7 @@ const AdminOverview = () => {
           totalLeads,
           leadsCreatedToday,
           unassignedLeads,
+          pendingDiscountApprovals,
           leadsByStatus,
         },
       }));
@@ -400,6 +412,7 @@ const AdminOverview = () => {
           totalLeads: 0,
           leadsCreatedToday: 0,
           unassignedLeads: 0,
+          pendingDiscountApprovals: 0,
           leadsByStatus: {},
         },
       }));
@@ -1148,8 +1161,8 @@ const AdminOverview = () => {
                   <div className="small-card__value">{data.crm.unassignedLeads || 0}</div>
                 </div>
                 <div className="small-card">
-                  <div className="small-card__label">New Status</div>
-                  <div className="small-card__value">{data.crm.leadsByStatus?.new || 0}</div>
+                  <div className="small-card__label">Discount Approvals</div>
+                  <div className="small-card__value">{data.crm.pendingDiscountApprovals || 0}</div>
                 </div>
               </div>
             </div>
