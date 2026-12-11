@@ -1148,19 +1148,19 @@ const AdminOverview = () => {
                 <span className="section-card__title">CRM</span>
               </div>
               <div className="section-card__metrics">
-                <div className="small-card">
+                <div className="small-card" style={{ cursor: "pointer" }} onClick={() => navigate('/admin/crm/leads')}>
                   <div className="small-card__label">Total Leads</div>
                   <div className="small-card__value">{data.crm.totalLeads}</div>
                 </div>
-                <div className="small-card">
+                <div className="small-card" style={{ cursor: "pointer" }} onClick={() => navigate('/admin/crm/leads')}>
                   <div className="small-card__label">Today's Leads</div>
                   <div className="small-card__value">{data.crm.leadsCreatedToday}</div>
                 </div>
-                <div className="small-card">
+                <div className="small-card" style={{ cursor: "pointer" }} onClick={() => navigate('/admin/crm/leads')}>
                   <div className="small-card__label">Unassigned Leads</div>
                   <div className="small-card__value">{data.crm.unassignedLeads || 0}</div>
                 </div>
-                <div className="small-card">
+                <div className="small-card" style={{ cursor: "pointer" }} onClick={() => navigate('/admin/invoice/discount-approvals')}>
                   <div className="small-card__label">Discount Approvals</div>
                   <div className="small-card__value">{data.crm.pendingDiscountApprovals || 0}</div>
                 </div>
