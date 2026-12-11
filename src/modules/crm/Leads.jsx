@@ -84,6 +84,14 @@ const formatExportDateTime = (value) => {
   }).format(date).replace(",", "");
 };
 
+const displayLatestFeedback = (value) => {
+  const text = String(value || "").trim();
+  const legacyFollowup = text.match(
+    /^Follow-up \d{4}-\d{2}-\d{2} \d{2}:\d{2}\s+—\s+([\s\S]+?)\s+—\s+(?:Pending|Rescheduled|Completed(?::[\s\S]*)?)$/
+  );
+  return legacyFollowup ? legacyFollowup[1].trim() : text;
+};
+
 const SOURCES = [
   "Direct Call", "Facebook", "Instagram", "LinkedIn",
   "Reference", "Walk-in", "Google Ad", "WhatsApp",
@@ -1767,7 +1775,7 @@ function PendingAssignmentTab() {
       case "feedback": return (
         <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1, maxWidth: 320 }}>
           <Typography sx={{ flex: 1, minWidth: 0, whiteSpace: "normal", overflowWrap: "anywhere" }}>
-            {lead.latest_feedback || "—"}
+            {displayLatestFeedback(lead.latest_feedback) || "—"}
           </Typography>
           {lead.latest_feedback && (
             <IconButton
@@ -4078,7 +4086,7 @@ function LeadManagement() {
       case "feedback": return (
         <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1, maxWidth: 320 }}>
           <Typography sx={{ flex: 1, minWidth: 0, whiteSpace: "normal", overflowWrap: "anywhere" }}>
-            {lead.latest_feedback || "—"}
+            {displayLatestFeedback(lead.latest_feedback) || "—"}
           </Typography>
           {lead.latest_feedback && (
             <IconButton
