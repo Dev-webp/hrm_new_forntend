@@ -3676,9 +3676,12 @@ function LeadManagement() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [tab, setTab] = useState(() => {
-    const openWalkIn = localStorage.getItem("vjc_open_leads_tab") === "walk-in";
-    if (openWalkIn) localStorage.removeItem("vjc_open_leads_tab");
-    return openWalkIn ? 8 : (isChairman ? 4 : 1);
+    const openTab = localStorage.getItem("vjc_open_leads_tab");
+    if (openTab) localStorage.removeItem("vjc_open_leads_tab");
+    if (openTab === "walk-in") return 8;
+    if (openTab === "pending" && isChairman) return 3;
+    if (openTab === "all") return 1;
+    return isChairman ? 4 : 1;
   }); // 0 = Add Enquiry, 1 = View Enquiry
   const [drawerLead, setDrawerLead] = useState(null); // NEW — lead panel
   const [editLead, setEditLead] = useState(null); // lead being edited in EditLeadDialog
