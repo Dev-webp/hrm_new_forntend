@@ -105,10 +105,11 @@ export function isGraceLateAttendanceRecord(record = {}) {
    * Fallback only.
    *
    * Official late calculation should come from backend.
+   * Matches backend policy: late window is 10:16 AM through 10:30 AM.
    */
   return (
-    minutes >= 10 * 60 + 15 &&
-    minutes < 10 * 60 + 30
+    minutes >= 10 * 60 + 16 &&
+    minutes < 10 * 60 + 31
   );
 }
 

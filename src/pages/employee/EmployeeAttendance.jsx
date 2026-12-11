@@ -196,7 +196,7 @@ function isGraceLateLogin(rec = {}) {
   const [h, m] = String(raw).slice(0, 5).split(":").map(Number);
   if (Number.isNaN(h) || Number.isNaN(m)) return false;
   const minutes = h * 60 + m;
-  return minutes >= 10 * 60 + 15 && minutes < 10 * 60 + 30;
+  return minutes >= 10 * 60 + 16 && minutes < 10 * 60 + 31;
 }
 
 export default function EmployeeAttendance({ embedded = false }) {
@@ -988,7 +988,7 @@ export default function EmployeeAttendance({ embedded = false }) {
           </div>
           <div
             className={`stat-pill late-usage-card ${getLateUsageTone(monthStats.lateCount)}`}
-            title="Late Login Policy: check-ins at or after 10:15 AM count as late. Check-ins from 10:00 AM to 10:14 AM are on time, but require 9 hours from actual login."
+            title="Late Login Policy: check-ins at or after 10:16 AM count as late. Check-ins from 10:00 AM to 10:15 AM are on time, but require 9 hours from actual login."
           >
             <div className="late-usage-title">
               <i className="fas fa-circle-info" /> Late Logins

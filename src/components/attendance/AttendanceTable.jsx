@@ -67,7 +67,7 @@ function getStatusReason(emp) {
   if (status === "holiday") return "Company Holiday";
 
   if (status === "half_day") {
-    if (checkInMinutes !== null && checkInMinutes >= 10 * 60 + 30) return "Late Login (10:30+)";
+    if (checkInMinutes !== null && checkInMinutes >= 10 * 60 + 31) return "Late Login (10:31+)";
     if (breakMinutes > 60) return `Break Exceeded (${breakMinutes} min)`;
     if (productionMinutes > 0) return `Worked ${formatProductionHours(emp.production_hours)}`;
     return "Required hours not completed";
@@ -81,7 +81,7 @@ function getStatusReason(emp) {
 function getHalfDayTooltip(emp) {
   const reason = getStatusReason(emp);
   let detail = "Required hours not completed";
-  if (reason.startsWith("Late Login")) detail = "Login after 10:30 AM";
+  if (reason.startsWith("Late Login")) detail = "Login after 10:31 AM";
   if (reason.startsWith("Break Exceeded")) detail = "Break exceeded 60 minutes";
   if (reason.startsWith("Worked")) detail = "Required hours not completed";
   return `Half Day\nReason:\n• ${detail}`;

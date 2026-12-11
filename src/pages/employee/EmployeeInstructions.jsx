@@ -13,11 +13,11 @@ const POLICY_SECTIONS = [
         type: "statGrid",
         items: [
           { label: "Office Time", value: "10:00 AM - 7:00 PM", note: "Standard office timing for every regular working day" },
-          { label: "Grace Time", value: "10:00 AM - 10:14 AM", note: "On-time login window with no late count" },
-          { label: "Late Login Starts", value: "10:15 AM", note: "Any login from this time counts as late" },
-          { label: "Half Day Starts", value: "10:30 AM", note: "Login from this time cannot become Full Day" },
+          { label: "Grace Time", value: "10:00 AM - 10:15 AM", note: "On-time login window with no late count" },
+          { label: "Late Login Starts", value: "10:16 AM", note: "Any login from this time counts as late" },
+          { label: "Half Day Starts", value: "10:31 AM", note: "Login from this time cannot become Full Day" },
           { label: "Full Day", value: "9 Gross Hours", note: "Calculated from actual login time to logout time" },
-          { label: "Half Day", value: "4+ Gross Hours", note: "Only if login is at or after 10:30 AM" },
+          { label: "Half Day", value: "4+ Gross Hours", note: "Only if login is at or after 10:31 AM" },
         ],
       },
       {
@@ -31,7 +31,7 @@ const POLICY_SECTIONS = [
         items: [
           "10:12 AM login requires logout at 7:12 PM for Full Day.",
           "10:20 AM to 7:20 PM is Full Day, and late login count increases by 1.",
-          "10:30 AM to 7:30 PM is Half Day only, not Full Day.",
+          "10:31 AM to 7:31 PM is Half Day only, not Full Day.",
           "Less than 4 gross hours is Absent.",
         ],
       },
@@ -52,7 +52,7 @@ const POLICY_SECTIONS = [
       {
         type: "statGrid",
         items: [
-          { label: "Grace Window", value: "10:00-10:14 AM", note: "Login in this window is on time" },
+          { label: "Grace Window", value: "10:00-10:15 AM", note: "Login in this window is on time" },
           { label: "Late Count", value: "No Increase", note: "Grace login does not increase late login count" },
           { label: "Full Day Need", value: "9 Gross Hours", note: "Must be completed from actual login time" },
           { label: "Example", value: "10:12 AM - 7:12 PM", note: "Required timing for Full Day" },
@@ -75,7 +75,7 @@ const POLICY_SECTIONS = [
       {
         type: "statGrid",
         items: [
-          { label: "Late Starts", value: "10:15 AM+", note: "Any login at or after 10:15 AM counts as late" },
+          { label: "Late Starts", value: "10:16 AM+", note: "Any login at or after 10:16 AM counts as late" },
           { label: "Monthly Limit", value: "No 6-Limit", note: "Only total late login count is shown" },
           { label: "Late Display", value: "Total Only", note: "Employees see only total late login count" },
           { label: "Status Logic", value: "Separate", note: "Late count and attendance status are calculated separately" },
@@ -86,9 +86,10 @@ const POLICY_SECTIONS = [
         title: "Late Login Examples",
         items: [
           "10:10 AM login: late count 0.",
-          "10:15 AM login: late count +1.",
-          "10:29 AM login: late count +1 and Full Day is possible if 9 gross hours are completed.",
-          "10:30 AM login: late count +1 and only Half Day or Absent is possible.",
+          "10:15 AM login: late count 0.",
+          "10:16 AM login: late count +1.",
+          "10:30 AM login: late count +1 and Full Day is possible if 9 gross hours are completed.",
+          "10:31 AM login: late count +1 and only Half Day or Absent is possible.",
         ],
       },
     ],
@@ -103,25 +104,25 @@ const POLICY_SECTIONS = [
       {
         type: "statGrid",
         items: [
-          { label: "Half-Day Start", value: "10:30 AM+", note: "Login at or after this time cannot become Full Day" },
+          { label: "Half-Day Start", value: "10:31 AM+", note: "Login at or after this time cannot become Full Day" },
           { label: "Minimum Duration", value: "4 Gross Hours", note: "Needed to mark Half Day" },
           { label: "Below Minimum", value: "Absent", note: "Less than 4 gross hours is Absent" },
-          { label: "Full Day", value: "Not Allowed", note: "10:30 AM or later can never become Full Day" },
+          { label: "Full Day", value: "Not Allowed", note: "10:31 AM or later can never become Full Day" },
         ],
       },
       {
         type: "exampleList",
         title: "Half-Day Examples",
         items: [
-          "10:30 AM to 2:30 PM is Half Day if 4 gross hours are completed.",
-          "10:30 AM to 7:30 PM is still Half Day, not Full Day.",
-          "10:31 AM with less than 4 gross hours is Absent.",
+          "10:31 AM to 3:31 PM is Half Day if 4 gross hours are completed.",
+          "10:31 AM to 7:31 PM is still Half Day, not Full Day.",
+          "10:32 AM with less than 4 gross hours is Absent.",
         ],
       },
       {
         type: "warning",
         title: "Full Day Cutoff",
-        text: "Full Day is possible only when login is before 10:30 AM and the employee completes 9 gross hours.",
+        text: "Full Day is possible only when login is before 10:31 AM and the employee completes 9 gross hours.",
       },
     ],
   },

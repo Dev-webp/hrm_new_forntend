@@ -441,7 +441,7 @@ export default function ManagerAttendance() {
 
         <div
           className={`late-usage-strip ${getLateUsageTone(monthlyLateCount)}`}
-          title="Late Login Policy: check-ins from 10:15 AM to 10:29 AM count as late."
+          title="Late Login Policy: check-ins from 10:16 AM to 10:30 AM count as late."
         >
           <i className="fas fa-circle-info" />
           <strong>{monthlyLateCount}</strong>
