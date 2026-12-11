@@ -21,6 +21,7 @@ const Quotes = lazy(() => import("../../modules/invoice/Quotes"));
 const Payments = lazy(() => import("../../modules/invoice/Payments"));
 const Expenses = lazy(() => import("../../modules/invoice/Expenses"));
 const ApprovalRequests = lazy(() => import("../../modules/invoice/ApprovalRequests"));
+const DiscountApprovals = lazy(() => import("../../modules/invoice/DiscountApprovals"));
 const Leads = lazy(() => import("../../modules/crm/Leads"));
 const Customers = lazy(() => import("../../modules/crm/Customers"));
 const Reports = lazy(() => import("../../modules/invoice/Reports"));
@@ -45,6 +46,7 @@ export default function SubAdminRoutes() {
           <Route path="help-center" element={<EmployeeHelpCenter embedded />} />
           <Route path="ops/*" element={<OpsRoutes />} />
           <Route path="invoice/approvals" element={<ApprovalRequests />} />
+          <Route path="invoice/discount-approvals" element={<DiscountApprovals />} />
           <Route path="invoice/invoices" element={<Invoices />} />
           <Route path="invoice/rejected" element={<RejectedInvoices />} />
           <Route path="invoice/quotes" element={<Quotes />} />

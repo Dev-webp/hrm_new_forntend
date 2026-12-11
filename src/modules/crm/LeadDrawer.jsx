@@ -1,11 +1,12 @@
 // Right-hand lead panel: actions, customer info, next follow-up, feedback and history.
 import { useEffect, useState } from "react";
-import { Box, Button, CircularProgress, Stack, Typography } from "@mui/material";
+import { Alert, Box, Button, CircularProgress, Stack, Typography } from "@mui/material";
 import CallIcon from "@mui/icons-material/Call";
 import { SideDrawer, StatusChip, UI, WhatsAppIconButton, WhatsAppLink } from "./ui";
 import { LogDialog } from "./ContactAttemptTab";
 import { TimelineDialog } from "./RecyclingQueueTab";
-import { InvoiceDialog } from "./Customers";
+import SaleWizardDialog from "./SaleWizardDialog";
+import DiscountRequestDialog from "./DiscountRequestDialog";
 
 const API = import.meta.env.VITE_INVOICE_API_URL || import.meta.env.VITE_API_URL ||
   (["localhost", "127.0.0.1"].includes(window.location.hostname)
@@ -16,6 +17,21 @@ const jsonHeaders = () => ({ "Content-Type": "application/json", ...authHeader()
 const IST = { timeZone: "Asia/Kolkata" };
 const fmtDate = (v) => (v ? new Date(v).toLocaleDateString("en-GB", IST) : "—");
 const fmtDateTime = (v) => (v ? new Date(v).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short", ...IST }) : "—");
+const loadApprovedDiscounts = async (leadId) => {
+  const response = await fetch(`${API}/discount-requests`, { headers: authHeader() });
+  const data = await response.json();
+  if (!data.success) throw new Error(data.message || "Could not load approved discounts");
+  return (data.requests || []).filter((request) =>
+    Number(request.lead_id) === Number(leadId)
+    && request.status === "Approved"
+    && request.display_status !== "Expired"
+    && !request.used_at
+    && !request.used_invoice_id
+    && !request.invoice_id
+    && request.expires_at
+    && new Date(request.expires_at).getTime() > Date.now()
+  );
+};
 
 function Field({ label, children }) {
   return (
@@ -30,6 +46,9 @@ export default function LeadDrawer({ lead, onClose, onFollowup, onNotes, onChang
   const [dlg, setDlg] = useState(null); // "attempt" | "timeline" | "discount" | "sale"
   const [busy, setBusy] = useState(false);
   const [hist, setHist] = useState({ loading: true, items: [], error: "" });
+  const [approvedDiscounts, setApprovedDiscounts] = useState([]);
+  const [discountLoadError, setDiscountLoadError] = useState("");
+  const [approvedDiscountId, setApprovedDiscountId] = useState("");
   const leadId = lead?.id;
 
   useEffect(() => {
@@ -59,6 +78,20 @@ export default function LeadDrawer({ lead, onClose, onFollowup, onNotes, onChang
         setHist({ loading: false, items, error: "" });
       })
       .catch((e) => { if (live) setHist({ loading: false, items: [], error: e.message || "Could not load feedback and history." }); });
+    return () => { live = false; };
+  }, [leadId]);
+
+  useEffect(() => {
+    if (!leadId) return undefined;
+    let live = true;
+    loadApprovedDiscounts(leadId)
+      .then((requests) => {
+        if (live) {
+          setApprovedDiscounts(requests);
+          setDiscountLoadError("");
+        }
+      })
+      .catch((error) => { if (live) setDiscountLoadError(error.message); });
     return () => { live = false; };
   }, [leadId]);
 
@@ -93,8 +126,19 @@ export default function LeadDrawer({ lead, onClose, onFollowup, onNotes, onChang
         <Button variant="outlined" onClick={() => onNotes?.(lead)} sx={btn}>Notes ({lead.notes_count || 0})</Button>
         <Button variant="outlined" onClick={() => setDlg("timeline")} sx={btn}>Timeline</Button>
         <Button variant="outlined" onClick={() => setDlg("discount")} sx={{ ...btn, borderColor: "#E3A648", color: "#7A4000" }}>Discount Request</Button>
-        <Button variant="contained" onClick={() => setDlg("sale")} sx={{ ...btn, bgcolor: UI.teal, "&:hover": { bgcolor: "#095a54" } }}>Convert to Sale</Button>
+        <Button variant="contained" onClick={() => { setApprovedDiscountId(""); setDlg("sale"); }} sx={{ ...btn, bgcolor: UI.teal, "&:hover": { bgcolor: "#095a54" } }}>Convert to Sale</Button>
       </Stack>
+      {discountLoadError && <Alert severity="error">{discountLoadError}</Alert>}
+      {approvedDiscounts.map((request) => (
+        <Button
+          key={request.id}
+          variant="contained"
+          onClick={() => { setApprovedDiscountId(String(request.id)); setDlg("sale"); }}
+          sx={{ ...btn, mt: 1, bgcolor: UI.teal, "&:hover": { bgcolor: "#095a54" } }}
+        >
+          Create Invoice for Approved Discount #{request.id}
+        </Button>
+      ))}
       <Typography variant="caption" sx={{ color: UI.muted }}>
         Log Attempt is self-reported and saved with your name and server time. Change the status from the Status column in the list.
         Discount Request and Convert to Sale follow the existing approval rules.
@@ -147,21 +191,30 @@ export default function LeadDrawer({ lead, onClose, onFollowup, onNotes, onChang
       {dlg === "attempt" && <LogDialog lead={lead} preset={{}} busy={busy} onClose={() => setDlg(null)} onSubmit={submitAttempt} />}
       {dlg === "timeline" && <TimelineDialog lead={lead} onClose={() => setDlg(null)} />}
       {dlg === "discount" && (
-        <InvoiceDialog
+        <DiscountRequestDialog
           open
           lead={lead}
-          forceDiscountOnly
           onClose={() => setDlg(null)}
           onSuccess={() => { setDlg(null); onChanged?.(); }}
         />
       )}
       {dlg === "sale" && (
-        <InvoiceDialog
+        <SaleWizardDialog
           open
           lead={lead}
-          forceDiscountOnly={false}
+          approvedDiscountId={approvedDiscountId}
           onClose={() => setDlg(null)}
-          onSuccess={() => { setDlg(null); onChanged?.(); }}
+          onSuccess={async () => {
+            setDlg(null);
+            setApprovedDiscountId("");
+            try {
+              setApprovedDiscounts(await loadApprovedDiscounts(leadId));
+              setDiscountLoadError("");
+            } catch (error) {
+              setDiscountLoadError(error.message);
+            }
+            onChanged?.();
+          }}
         />
       )}
     </SideDrawer>

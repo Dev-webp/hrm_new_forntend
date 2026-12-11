@@ -48,6 +48,10 @@ const SubAdminRoutes = lazy(
 
 const OpsRoutes = lazy(() => import("./modules/ops/OpsRoutes"));
 
+const DiscountEmailAction = lazy(
+  () => import("./modules/invoice/DiscountEmailAction")
+);
+
 // =====================================================
 // MOBILE DEVICE CHECK
 // =====================================================
@@ -313,6 +317,16 @@ function AuthenticatedApp() {
           <Route
             path="/login"
             element={<Login />}
+          />
+
+          {/* Public discount approval email action (token link, no login) */}
+          <Route
+            path="/discount-email-action/:token"
+            element={
+              <Suspense fallback={<PageLoading />}>
+                <DiscountEmailAction />
+              </Suspense>
+            }
           />
 
           {/* =================================================

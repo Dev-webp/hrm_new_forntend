@@ -43,6 +43,7 @@ const EmployeePayslip = lazy(() => import("../employee/EmployeePayslip"));
 
 
 const ApprovalRequests = lazy(() => import("../../modules/invoice/ApprovalRequests"));
+const DiscountApprovals = lazy(() => import("../../modules/invoice/DiscountApprovals"));
 const RejectedInvoices = lazy(() => import("../../modules/invoice/RejectedInvoices"));
 
 
@@ -383,6 +384,7 @@ function AdminRoutes() {
               INVOICE DASHBOARD
           ================================================== */}
           <Route path="invoice/approvals" element={hrBlocked(<ApprovalRequests />)} />
+          <Route path="invoice/discount-approvals" element={hrBlocked(<DiscountApprovals />)} />
           <Route path="invoice/rejected" element={hrBlocked(<RejectedInvoices />)} />
 
           <Route

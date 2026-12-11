@@ -61,6 +61,7 @@ export const NAV_MODULES = [
         subItems: [
           { slug: "/leave", icon: "fa-file-signature", label: "Leave Requests", roles: ["admin", "manager", "operational-manager", "sub-admin"] },
           { slug: "/invoice/approvals", icon: "fa-clipboard-check", label: "Approval Invoice", roles: ["admin", "manager"], invoicePermission: "invoices" },
+          { slug: "/invoice/discount-approvals", icon: "fa-tags", label: "Discount Approvals", roles: ["admin", "manager"], invoicePermission: "invoices" },
         ]
       },
       { slug: "/payslip", icon: "fa-file-invoice-dollar", label: "Payslip", roles: ["manager", "sub-admin"] },
@@ -132,6 +133,7 @@ export const NAV_MODULES = [
         roles: ["admin", "manager", "sub-admin"],
         subItems: [
           { slug: "/invoice/approvals", icon: "fa-clipboard-check", label: "Approval Invoice", roles: ["admin", "manager", "sub-admin"], invoicePermission: "invoices" },
+          { slug: "/invoice/discount-approvals", icon: "fa-tags", label: "Discount Approvals", roles: ["admin", "manager", "sub-admin"], invoicePermission: "invoices" },
           { slug: "/invoice/invoices", icon: "fa-file-invoice", label: "Approved Invoice", roles: ["admin", "manager", "sub-admin"], invoicePermission: "invoices" },
           { slug: "/invoice/rejected", icon: "fa-file-circle-xmark", label: "Rejected Invoice", roles: ["admin", "manager", "sub-admin"], invoicePermission: "invoices" },
           { slug: "/invoice/quotes", icon: "fa-file-signature", label: "Proforma Invoice", roles: ["admin", "manager", "sub-admin"], invoicePermission: "quotes" },

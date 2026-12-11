@@ -22,6 +22,7 @@ const Customers = lazy(() => import("../../modules/crm/Customers"));
 const LeadProfileHistory = lazy(() => import("../../modules/crm/LeadProfilesHistory"));
 
 const Invoices = lazy(() => import("../../modules/invoice/Invoices"));
+const DiscountApprovals = lazy(() => import("../../modules/invoice/DiscountApprovals"));
 const Quotes = lazy(() => import("../../modules/invoice/Quotes"));
 const Payments = lazy(() => import("../../modules/invoice/Payments"));
 const Expenses = lazy(() => import("../../modules/invoice/Expenses"));
@@ -76,6 +77,7 @@ function ManagerRoutes() {
 <Route path="crm/lead-history/:id" element={<LeadProfileHistory />} />
 
 <Route path="invoice/invoices" element={<Invoices />} />
+<Route path="invoice/discount-approvals" element={<DiscountApprovals />} />
 <Route path="invoice/quotes" element={<Quotes />} />
 <Route path="invoice/payments" element={<Payments />} />
 <Route path="invoice/expenses" element={<Expenses />} />
