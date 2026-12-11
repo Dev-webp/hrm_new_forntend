@@ -312,7 +312,7 @@ function UnifiedSidebar({ role = "admin" }) {
                         <NotificationBadge type="leaves" />
                       ) : path.includes("activity-logs") ? (
                         <NotificationBadge type="activityLogs" />
-                      ) : path.includes("approvals") ? (
+                      ) : path.includes("/invoice/approvals") ? (
                         <NotificationBadge type="invoiceApprovals" />
                       ) : path.includes("ops") || path.includes("cases") || path.includes("audit") ? (
                         <NotificationBadge type="ops" />
@@ -358,7 +358,7 @@ function UnifiedSidebar({ role = "admin" }) {
                               <span>{subItem.label}</span>
                               {subItemPath.includes("leave") ? (
                                 <NotificationBadge type="leaves" />
-                              ) : subItemPath.includes("approvals") ? (
+                              ) : subItemPath.includes("/invoice/approvals") ? (
                                 <NotificationBadge type="invoiceApprovals" />
                               ) : subItemPath.includes("ops") || subItemPath.includes("cases") || subItemPath.includes("audit") ? (
                                 <NotificationBadge type="ops" />
