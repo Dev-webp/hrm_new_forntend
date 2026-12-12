@@ -28,7 +28,7 @@ import {
   Pagination,
 } from "@mui/material";
 
-const API_BASE = (import.meta.env.VITE_INVOICE_API_URL || "https://invoice.vjcoverseas.com/api") + "/items";
+const API_BASE = (import.meta.env.VITE_INVOICE_API_URL || import.meta.env.VITE_API_URL || "https://invoice.vjcoverseas.com/api") + "/items";
 // ✅ Indian currency format
 const formatPrice = (value) => {
   if (!value) return "₹0";
@@ -47,10 +47,12 @@ const calcGST = (price, gstPercent) => {
 };
 
 function Items() {
+  const isAdmin = (() => { try { return JSON.parse(localStorage.getItem("vjc_invoice_user") || "{}").role === "chairman"; } catch { return false; } })();
   const [items, setItems] = useState([]);
   const [stats, setStats] = useState({ total_items: 0, active_items: 0, total_revenue: 0 });
 const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("All");
   const [errors, setErrors] = useState({});
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -85,7 +87,7 @@ const authHeader = () => ({ headers: { Authorization: `Bearer ${localStorage.get
     setLoading(true);
     try {
 const res = await axios.get(API_BASE, {
-  params: { search: search || undefined, page, limit: 25 },
+  params: { search: search || undefined, status: statusFilter, page, limit: 25 },
   ...authHeader()
 });
       if (res.data.success) {
@@ -104,11 +106,11 @@ const res = await axios.get(API_BASE, {
   useEffect(() => {
     const timer = setTimeout(() => fetchItems(), 300);
     return () => clearTimeout(timer);
-  }, [search, page]);
+  }, [search, statusFilter, page]);
 
   useEffect(() => {
     setPage(1);
-  }, [search]);
+  }, [search, statusFilter]);
 
   // ✅ Validation
   const validate = (item) => {
@@ -128,6 +130,10 @@ const res = await axios.get(API_BASE, {
   country: item.country,
   price: item.price,
   gst: item.gst,
+  price_mode: item.price_mode || "exclusive",
+  gst_rate_bp: item.gst_rate_bp ?? (Math.round(Number(item.gst || 0) * 100)),
+  sac: item.sac || null,
+  effective_from: item.effective_from || null,
   documents: item.documents,
   description: item.description,
   status: item.status,
@@ -173,7 +179,7 @@ const res = await axios.get(API_BASE, {
 
   // ✅ Delete → DELETE
   const handleDelete = async (id) => {
-    if (!window.confirm("Are you sure you want to delete this service?")) return;
+    if (!window.confirm("Archive this service? It will be hidden from all service dropdowns but kept in records.")) return;
     try {
 const res = await axios.delete(`${API_BASE}/${id}`, authHeader());
       if (res.data.success) {
@@ -316,16 +322,29 @@ const res = await axios.delete(`${API_BASE}/${id}`, authHeader());
 
       {/* ✅ Search + Add */}
       <Box sx={{ display: "flex", justifyContent: "space-between", my: 4 }}>
-        <TextField
-          label="Search Service"
-          size="small"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          sx={{ width: "300px" }}
-        />
-        <Button variant="contained" onClick={() => { setErrors({}); setOpen(true); }}>
-          + Add Service
-        </Button>
+        <Box sx={{ display: "flex", gap: 2 }}>
+          <TextField
+            select size="small" label="Status" value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            sx={{ width: 160 }}
+          >
+            <MenuItem value="All">All</MenuItem>
+            <MenuItem value="Active">Active</MenuItem>
+            <MenuItem value="Inactive">Inactive (Archived)</MenuItem>
+          </TextField>
+          <TextField
+            label="Search Service"
+            size="small"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            sx={{ width: "300px" }}
+          />
+        </Box>
+        {isAdmin && (
+          <Button variant="contained" onClick={() => { setErrors({}); setOpen(true); }}>
+            + Add Service
+          </Button>
+        )}
       </Box>
 
       {/* ✅ Table */}
@@ -346,10 +365,25 @@ const res = await axios.delete(`${API_BASE}/${id}`, authHeader());
             }}
           >
             <TableHead sx={{ bgcolor: "#f5f5f5" }}>
-              <TableRow><TableCell><strong>Service</strong></TableCell><TableCell><strong>Category</strong></TableCell><TableCell><strong>Country</strong></TableCell><TableCell><strong>Price</strong></TableCell><TableCell><strong>GST</strong></TableCell><TableCell><strong>Total</strong></TableCell><TableCell><strong>Status</strong></TableCell><TableCell><strong>Actions</strong></TableCell></TableRow>
+              <TableRow>
+                <TableCell><strong>Service</strong></TableCell>
+                <TableCell><strong>Category</strong></TableCell>
+                <TableCell><strong>Country</strong></TableCell>
+                <TableCell><strong>Price</strong></TableCell>
+                <TableCell><strong>GST</strong></TableCell>
+                <TableCell><strong>Total</strong></TableCell>
+                <TableCell><strong>Status</strong></TableCell>
+                <TableCell><strong>Actions</strong></TableCell>
+              </TableRow>
             </TableHead>
             <TableBody>
-              {items.length === 0 ? (<TableRow><TableCell colSpan={8} align="center" sx={{ py: 4, color: "text.secondary" }}>No services found. "+ Add Service" To create a new service!</TableCell></TableRow>) : (
+              {items.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={8} align="center" sx={{ py: 4, color: "text.secondary" }}>
+                    No services found. "+ Add Service" To create a new service!
+                  </TableCell>
+                </TableRow>
+              ) : (
                 items.map((item) => (
                   <TableRow key={item.id} hover>
                     <TableCell>{item.service_name || item.serviceName}</TableCell>
@@ -365,29 +399,33 @@ const res = await axios.delete(`${API_BASE}/${id}`, authHeader());
                         label={item.status}
                         color={item.status === "Active" ? "success" : "default"}
                         size="small"
-                        onClick={() => handleStatusToggle(item)}
-                        sx={{ cursor: "pointer" }}
+                        onClick={isAdmin ? () => handleStatusToggle(item) : undefined}
+                        sx={{ cursor: isAdmin ? "pointer" : "default" }}
                       />
                     </TableCell>
                     <TableCell>
                       <Button size="small" onClick={() => { setSelectedItem(item); setViewOpen(true); }}>
                         View
                       </Button>
-                      <Button size="small" color="primary"
-                        onClick={() => {
-                          setEditItem({
-                            ...item,
-                            serviceName: item.service_name || item.serviceName,
-                          });
-                          setErrors({});
-                          setEditOpen(true);
-                        }}
-                      >
-                        Edit
-                      </Button>
-                      <Button size="small" color="error" onClick={() => handleDelete(item.id)}>
-                        Delete
-                      </Button>
+                      {isAdmin && (
+                        <>
+                          <Button size="small" color="primary"
+                            onClick={() => {
+                              setEditItem({
+                                ...item,
+                                serviceName: item.service_name || item.serviceName,
+                              });
+                              setErrors({});
+                              setEditOpen(true);
+                            }}
+                          >
+                            Edit
+                          </Button>
+                          <Button size="small" color="error" onClick={() => handleDelete(item.id)}>
+                            Archive
+                          </Button>
+                        </>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))

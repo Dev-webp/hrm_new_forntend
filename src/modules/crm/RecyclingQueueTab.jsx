@@ -8,6 +8,8 @@ import {
 } from "@mui/material";
 
 import { AttemptHistoryDialog, NotificationsPanel, downloadCsv } from "./CrmCommon";
+import RecyclingUAT from "./RecyclingUAT";
+import RecyclingRelease from "./RecyclingRelease";
 
 const API = import.meta.env.VITE_INVOICE_API_URL || import.meta.env.VITE_API_URL || "https://invoice.vjcoverseas.com/api";
 const authHeader = () => ({ Authorization: `Bearer ${localStorage.getItem("vjc_invoice_auth")}` });
@@ -844,7 +846,11 @@ export default function RecyclingQueueTab({ canAct: canActProp, mode, daily }) {
             <ToggleButton value="control" sx={{ textTransform: "none", px: 1.6, py: 0.9, border: 0, borderRadius: "6px !important", fontWeight: 600, whiteSpace: "nowrap", "&.Mui-selected": { bgcolor: "#e8f6f4", color: "#087f75" }, "&.Mui-selected:hover": { bgcolor: "#dff1ee" } }}>Control</ToggleButton>
             <ToggleButton value="queue" sx={{ textTransform: "none", px: 1.6, py: 0.9, border: 0, borderRadius: "6px !important", fontWeight: 600, whiteSpace: "nowrap", "&.Mui-selected": { bgcolor: "#e8f6f4", color: "#087f75" }, "&.Mui-selected:hover": { bgcolor: "#dff1ee" } }}>{isManager ? "Exceptions" : "Exceptions & Queue"}</ToggleButton>
             <ToggleButton value="reports" sx={{ textTransform: "none", px: 1.6, py: 0.9, border: 0, borderRadius: "6px !important", fontWeight: 600, whiteSpace: "nowrap", "&.Mui-selected": { bgcolor: "#e8f6f4", color: "#087f75" }, "&.Mui-selected:hover": { bgcolor: "#dff1ee" } }}>Reports</ToggleButton>
+            {!isManager && !daily && <ToggleButton value="rules" sx={{ textTransform: "none", px: 1.6, py: 0.9, border: 0, borderRadius: "6px !important", fontWeight: 600, whiteSpace: "nowrap", "&.Mui-selected": { bgcolor: "#e8f6f4", color: "#087f75" }, "&.Mui-selected:hover": { bgcolor: "#dff1ee" } }}>CRM Rules</ToggleButton>}
             {!isManager && <ToggleButton value="analytics" sx={{ textTransform: "none", px: 1.6, py: 0.9, border: 0, borderRadius: "6px !important", fontWeight: 600, whiteSpace: "nowrap", "&.Mui-selected": { bgcolor: "#e8f6f4", color: "#087f75" }, "&.Mui-selected:hover": { bgcolor: "#dff1ee" } }}>Analytics</ToggleButton>}
+            {!isManager && !daily && <ToggleButton value="health" sx={{ textTransform: "none", px: 1.6, py: 0.9, border: 0, borderRadius: "6px !important", fontWeight: 600, whiteSpace: "nowrap", "&.Mui-selected": { bgcolor: "#e8f6f4", color: "#087f75" }, "&.Mui-selected:hover": { bgcolor: "#dff1ee" } }}>Health</ToggleButton>}
+            {!isManager && !daily && <ToggleButton value="uat" sx={{ textTransform: "none", px: 1.6, py: 0.9, border: 0, borderRadius: "6px !important", fontWeight: 600, whiteSpace: "nowrap", "&.Mui-selected": { bgcolor: "#e8f6f4", color: "#087f75" }, "&.Mui-selected:hover": { bgcolor: "#dff1ee" } }}>Acceptance</ToggleButton>}
+            {!isManager && !daily && <ToggleButton value="release" sx={{ textTransform: "none", px: 1.6, py: 0.9, border: 0, borderRadius: "6px !important", fontWeight: 600, whiteSpace: "nowrap", "&.Mui-selected": { bgcolor: "#e8f6f4", color: "#087f75" }, "&.Mui-selected:hover": { bgcolor: "#dff1ee" } }}>Release</ToggleButton>}
           </ToggleButtonGroup>
           </Box>
         </Stack>
@@ -855,8 +861,16 @@ export default function RecyclingQueueTab({ canAct: canActProp, mode, daily }) {
         <ControlPanel onOpenQueue={(f) => { setFilter(f); setView("queue"); }} />
       ) : view === "reports" ? (
         <ReportsPanel />
+      ) : view === "rules" ? (
+        <RulesPanel canEdit={level === "admin" || (!level && !!canActProp)} />
       ) : view === "analytics" ? (
         <AnalyticsPanel />
+      ) : view === "health" ? (
+                <HealthPanel />
+      ) : view === "uat" ? (
+                <RecyclingUAT />
+      ) : view === "release" ? (
+        <RecyclingRelease />
       ) : (
         <>
           <NotificationsPanel />

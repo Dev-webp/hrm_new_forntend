@@ -9,9 +9,8 @@ import {
 
 // ─── API Base — same backend used across the app ─────────────
 const API = axios.create({
-  baseURL: import.meta.env.VITE_INVOICE_API_URL || "https://invoice.vjcoverseas.com/api",
+  baseURL: import.meta.env.VITE_INVOICE_API_URL || import.meta.env.VITE_API_URL || "https://invoice.vjcoverseas.com/api",
 });
-
 
 API.interceptors.request.use((config) => {
   const token = localStorage.getItem("vjc_invoice_auth");
@@ -28,8 +27,8 @@ const formatPrice = (value) =>
   });
 
 const STATUS_COLOR = {
-  approved: "info",
-  paid:     "success",
+  Approved: "info",
+  Paid:     "success",
 };
 
 // ─── Component ──────────────────────────────────────────────
@@ -55,22 +54,9 @@ function Invoices() {
     setLoading(true);
     setError("");
     try {
-      console.log('[Invoices] Fetching all invoices from:', API.defaults.baseURL + '/invoices');
       const res = await API.get("/invoices");
-      console.log('[Invoices] Response:', res.data);
-      const allInvoices = res.data.invoices || res.data.data || [];
-      console.log('[Invoices] All invoices array:', allInvoices);
-      console.log('[Invoices] Invoice statuses:', allInvoices.map(inv => ({ id: inv.id, invoice_number: inv.invoice_number, status: inv.status })));
-      // Filter for approved invoices only - check both lowercase and uppercase
-      const approvedInvoices = allInvoices.filter(inv => {
-        const status = (inv.status || '').toLowerCase();
-        return status === 'approved' || status === 'paid';
-      });
-      console.log('[Invoices] Approved invoices:', approvedInvoices);
-      console.log('[Invoices] Approved count:', approvedInvoices.length);
-      setInvoices(approvedInvoices);
+      setInvoices(res.data.invoices || res.data.data || []);
     } catch (err) {
-      console.error('[Invoices] Error:', err);
       setError("Failed to load invoices — please check the backend connection.");
     } finally {
       setLoading(false);
@@ -78,29 +64,23 @@ function Invoices() {
   };
 
   // ── Normalize invoice from the real `invoices` table shape ──
-  const normalizeInvoice = (inv) => {
-    // Calculate paid amount from payments if available
-    const paidAmount = Number(inv.paid_amount || 0);
-    const grandTotal = Number(inv.amount || inv.grand_total || 0);
-    const balanceAmount = grandTotal - paidAmount;
-
-    return {
-      id:                     inv.id,
-      invoiceNo:              inv.invoice_number,
-      originalInvoiceNo:      inv.original_invoice_number || "-",
-      customerName:           inv.customer_name || "",
-      invoiceDate:            (inv.created_at || inv.invoice_date || "").slice(0, 10),
-      dueDate:                (inv.due_date || "").slice(0, 10),
-      subtotal:               Number(inv.subtotal || 0),
-      taxAmount:              Number(inv.tax_amount || 0),
-      grandTotal:             grandTotal,
-      paidAmount:             paidAmount,
-      balanceAmount:          balanceAmount,
-      status:                 inv.status || "Approved",
-      serviceType:            inv.service_type || "",
-      notes:                  inv.notes || "",
-    };
-  };
+  const normalizeInvoice = (inv) => ({
+    id:                     inv.id,
+    invoiceNo:              inv.invoice_number,
+    originalInvoiceNo:      inv.original_invoice_number || "-",
+    customerName:           inv.customer_name || "",
+    invoiceDate:            (inv.invoice_date || "").slice(0, 10),
+    dueDate:                (inv.due_date || "").slice(0, 10),
+    subtotal:               Number(inv.subtotal || 0),
+    taxAmount:              Number(inv.tax_amount || 0),
+    grandTotal:             Number(inv.grand_total || 0),
+    paidAmount:             Number(inv.paid_amount || 0),
+    balanceAmount:          Number(inv.balance_amount || 0),
+    status:                 inv.status || "Approved",
+    serviceType:            inv.service_type || "",
+    items:                  Array.isArray(inv.items) ? inv.items : [],
+    notes:                  inv.notes || "",
+  });
 
   const normalizedInvoices = invoices.map(normalizeInvoice);
 
@@ -110,7 +90,7 @@ const filtered = normalizedInvoices
       const matchSearch =
         (inv.customerName || "").toLowerCase().includes(search.toLowerCase()) ||
         (inv.invoiceNo || "").toLowerCase().includes(search.toLowerCase());
-      const matchStatus = statusFilter === "All" || inv.status?.toLowerCase() === statusFilter;
+      const matchStatus = statusFilter === "All" || inv.status === statusFilter;
 
       // NEW — Year / Month filter (based on invoiceDate, format YYYY-MM-DD)
       const invYear = inv.invoiceDate ? inv.invoiceDate.slice(0, 4) : "";
@@ -134,9 +114,9 @@ const filtered = normalizedInvoices
     { value: "11", label: "November" }, { value: "12", label: "December" },
   ];
   // ── Stats ──
-  const totalRevenue = normalizedInvoices.reduce((s, i) => s + i.paidAmount, 0);
+  const totalRevenue = normalizedInvoices.reduce((s, i) => s + (i.grandTotal - i.balanceAmount), 0);
   const partialCount = normalizedInvoices.filter(
-    (i) => i.balanceAmount > 0
+    (i) => i.status === "Approved" && i.balanceAmount > 0
   ).length;
   const outstanding = normalizedInvoices.reduce((s, i) => s + i.balanceAmount, 0);
 
@@ -208,8 +188,8 @@ const filtered = normalizedInvoices
           select size="small" label="Status" value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)} sx={{ width: 160 }}
         >
-          {["All", "approved", "paid"].map((s) => (
-            <MenuItem key={s} value={s}>{s === "approved" ? "Approved" : s === "paid" ? "Paid" : s}</MenuItem>
+          {["All", "Approved", "Paid"].map((s) => (
+            <MenuItem key={s} value={s}>{s}</MenuItem>
           ))}
         </TextField>
         <TextField
@@ -245,10 +225,20 @@ const filtered = normalizedInvoices
           }}
         >
           <TableHead sx={{ bgcolor: "#f5f5f5" }}>
-            <TableRow>{["Invoice #", "Original Invoice", "Customer", "Date", "Due Date", "Grand Total", "Balance", "Status", "Actions"].map((h) => (<TableCell key={h}><strong>{h}</strong></TableCell>))}</TableRow>
+            <TableRow>
+              {["Invoice #", "Original Invoice", "Customer", "Date", "Due Date", "Grand Total", "Balance", "Status", "Actions"].map((h) => (
+                <TableCell key={h}><strong>{h}</strong></TableCell>
+              ))}
+            </TableRow>
           </TableHead>
           <TableBody>
-            {filtered.length === 0 ? (<TableRow><TableCell colSpan={9} align="center" sx={{ py: 4, color: "text.secondary" }}>No Approved invoices found</TableCell></TableRow>) : filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((inv) => (
+            {filtered.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={9} align="center" sx={{ py: 4, color: "text.secondary" }}>
+                  No Approved invoices found
+                </TableCell>
+              </TableRow>
+           ) : filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((inv) => (
               <TableRow key={inv.id} hover>
                 <TableCell sx={{ color: "#1976d2", fontWeight: "bold" }}>{inv.invoiceNo}</TableCell>
                 <TableCell>{inv.originalInvoiceNo}</TableCell>
@@ -256,11 +246,13 @@ const filtered = normalizedInvoices
                 <TableCell>{inv.invoiceDate}</TableCell>
                 <TableCell>{inv.dueDate}</TableCell>
                 <TableCell><strong>{formatPrice(inv.grandTotal)}</strong></TableCell>
-                <TableCell sx={{ color: inv.balanceAmount > 0 ? "#d32f2f" : "#2e7d32" }}>{formatPrice(inv.balanceAmount)}</TableCell>
+                <TableCell sx={{ color: inv.balanceAmount > 0 ? "#d32f2f" : "#2e7d32" }}>
+                  {formatPrice(inv.balanceAmount)}
+                </TableCell>
                 <TableCell>
                   <Chip
                     label={inv.balanceAmount > 0 ? "Partially Paid" : "Paid"}
-                    color={STATUS_COLOR[inv.status.toLowerCase()] || "default"}
+                    color={STATUS_COLOR[inv.status] || "default"}
                     size="small"
                   />
                 </TableCell>
@@ -304,7 +296,7 @@ const filtered = normalizedInvoices
                 <Typography color="text.secondary">Status</Typography>
                 <Chip
                   label={selected.balanceAmount > 0 ? "Partially Paid" : "Paid"}
-                  color={STATUS_COLOR[selected.status?.toLowerCase()] || "default"}
+                  color={STATUS_COLOR[selected.status] || "default"}
                 />
               </Grid>
               <Grid item xs={4}>
@@ -322,6 +314,33 @@ const filtered = normalizedInvoices
             </Grid>
 
             <Divider sx={{ my: 2 }} />
+
+            {selected.items.length > 0 && (
+              <TableContainer component={Paper} variant="outlined" sx={{ mb: 2 }}>
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell><strong>Service</strong></TableCell>
+                      <TableCell><strong>Applicant Type</strong></TableCell>
+                      <TableCell align="right"><strong>Qty</strong></TableCell>
+                      <TableCell align="right"><strong>Unit Fee</strong></TableCell>
+                      <TableCell align="right"><strong>Amount</strong></TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {selected.items.map((item, index) => (
+                      <TableRow key={`${item.item_id || item.description || "item"}-${index}`}>
+                        <TableCell>{item.description || "Service"}</TableCell>
+                        <TableCell>{item.applicant_type || "—"}</TableCell>
+                        <TableCell align="right">{item.quantity || "—"}</TableCell>
+                        <TableCell align="right">{item.unit_price == null ? "—" : formatPrice(item.unit_price)}</TableCell>
+                        <TableCell align="right">{formatPrice(item.amount || 0)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            )}
 
             <Box sx={{ bgcolor: "#f9f9f9", p: 2, borderRadius: 1 }}>
               <Box sx={{ display: "flex", justifyContent: "space-between", mb: 1 }}>

@@ -5,7 +5,7 @@ import {
   Box, Typography, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Paper, Chip, Button,
   CircularProgress, Alert, Stack, TextField, MenuItem, Dialog, DialogTitle, DialogContent, DialogActions, Select, FormControl, InputLabel,
 } from "@mui/material";
-
+import LegacyImportExtras from "./LegacyImportExtras";
 const API = import.meta.env.VITE_INVOICE_API_URL || import.meta.env.VITE_API_URL || "https://invoice.vjcoverseas.com/api";
 const authHeader = () => ({ Authorization: `Bearer ${localStorage.getItem("vjc_invoice_auth")}` });
 const jsonHeaders = () => ({ "Content-Type": "application/json", ...authHeader() });
@@ -244,10 +244,11 @@ export default function RecyclingLegacy() {
             </TableBody>
           </Table>
         </TableContainer>
-        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>
+                <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>
           Audit history: open a lead’s Timeline in Exceptions &amp; Queue, or Reports. Every validate / approve / activate / manager decision is logged with your name.
         </Typography>
       </Box>
+      <LegacyImportExtras canEdit={can} onImported={load} />
       <ActionDialog dlg={dlg} departments={sum.departments} busy={busy} onClose={() => setDlg(null)} onSubmit={doRowAction} />
     </Stack>
   );

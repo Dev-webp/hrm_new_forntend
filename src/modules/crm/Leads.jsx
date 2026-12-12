@@ -41,6 +41,7 @@ import VisibilityIcon from "@mui/icons-material/Visibility";
 import Switch from "@mui/material/Switch";   // NEW — Client Meeting Mode toggle
 import TeamMonitorTab from "./TeamMonitorTab";   // NEW — Team Monitor tab
 import RecyclingQueueTab from "./LeadControl";
+import RecyclingLegacy from "./RecyclingLegacy";
 import ContactAttemptTab from "./ContactAttemptTab";
 import WalkInDesk from "./WalkInDesk";
 import Overview from "./Overview";      // NEW — redesigned Overview tab
@@ -295,6 +296,13 @@ export const COUNTRIES = [
 ];
 
 const STATUS_OPTIONS = ["New", "Warm", "Cold", "Prospect", "HOLD", "Pending Agreement", "Closed", "Dead"];
+const displayLatestFeedback = (value) => {
+  const text = String(value || "").trim();
+  const legacyFollowup = text.match(
+    /^Follow-up \d{4}-\d{2}-\d{2} \d{2}:\d{2}\s+—\s+([\s\S]+?)\s+—\s+(?:Pending|Rescheduled|Completed(?::[\s\S]*)?)$/
+  );
+  return legacyFollowup ? legacyFollowup[1].trim() : text;
+};
 const STATUS_COLORS = {
   New: "#0B5E56", Warm: "#7A4000", Cold: "#174A85",
   Prospect: "#0B5E56", HOLD: "#7A4000", "Pending Agreement": "#174A85",
@@ -1767,7 +1775,7 @@ function PendingAssignmentTab() {
       case "feedback": return (
         <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1, maxWidth: 320 }}>
           <Typography sx={{ flex: 1, minWidth: 0, whiteSpace: "normal", overflowWrap: "anywhere" }}>
-            {lead.latest_feedback || "—"}
+            {displayLatestFeedback(lead.latest_feedback) || "—"}
           </Typography>
           {lead.latest_feedback && (
             <IconButton
@@ -3007,15 +3015,18 @@ function DeadEnquiryTab({ filters, setFilters, search, setSearch, filtersOpen, s
     if (filters.dateMode === "range" && filters.startDate && filters.endDate) {
       params.set("dateFrom", filters.startDate);
       params.set("dateTo", filters.endDate);
+      params.set("dateField", filters.dateField || "created");
     } else if (filters.dateMode === "month" && filters.month) {
       params.set("month", filters.month);
+      params.set("dateField", filters.dateField || "created");
     }
     filters.employees.forEach((employeeId) => params.append("employees", employeeId));
     if (filters.serviceCategory) params.set("serviceCategory", filters.serviceCategory);
-    if (filters.followup && (filters.followup !== "date" || filters.followupDate)) {
+    const followupNeedsDate = ["date", "pending", "completed"].includes(filters.followup);
+    if (filters.followup && (!followupNeedsDate || filters.followupDate)) {
       params.set("followup", filters.followup);
     }
-    if (filters.followup === "date" && filters.followupDate) {
+    if (followupNeedsDate && filters.followupDate) {
       params.set("followupDate", filters.followupDate);
     }
     if (filters.branch) params.set("branch", filters.branch);
@@ -3418,7 +3429,7 @@ function DeadEnquiryTab({ filters, setFilters, search, setSearch, filtersOpen, s
                   <TableCell sx={{ fontSize: 13, minWidth: 0, overflowWrap: "anywhere" }}>
                     <Box>
                       <Typography sx={{ fontWeight: 600, color: "#174A85" }}>
-                        {lead.latest_feedback || lead.last_remark || "—"}
+                        {displayLatestFeedback(lead.latest_feedback) || lead.last_remark || "—"}
                       </Typography>
                       {lead.latest_feedback && lead.last_remark && lead.last_remark !== lead.latest_feedback && (
                         <Typography sx={{ fontSize: 12, color: "#4F5F73" }}>{lead.last_remark}</Typography>
@@ -3486,6 +3497,7 @@ function LeadFiltersForm({ filters, onChange, employeeOptions, isChairman, searc
   const setField = (field) => (event) => onChange((prev) => ({ ...prev, [field]: event.target.value }));
   const clearFilters = () => onChange({
     dateMode: "all",
+    dateField: "created",
     startDate: "",
     endDate: "",
     month: new Date().toISOString().slice(0, 7),
@@ -3534,9 +3546,13 @@ function LeadFiltersForm({ filters, onChange, employeeOptions, isChairman, searc
           onChange={(event) => onSearchChange(event.target.value)}
         />
       )}
+      <TextField select size="small" label="Date field" value={filters.dateField || "created"} onChange={setField("dateField")}>
+        <MenuItem value="created">Lead created date</MenuItem>
+        <MenuItem value="assigned">Lead assigned date</MenuItem>
+      </TextField>
       <FormControl size="small" fullWidth>
-        <InputLabel id="lead-date-mode-label">Created</InputLabel>
-        <Select labelId="lead-date-mode-label" label="Created" value={filters.dateMode} onChange={setField("dateMode")}>
+        <InputLabel id="lead-date-mode-label">Date filter</InputLabel>
+        <Select labelId="lead-date-mode-label" label="Date filter" value={filters.dateMode} onChange={setField("dateMode")}>
           <MenuItem value="all">All dates</MenuItem>
           <MenuItem value="range">Date range</MenuItem>
           <MenuItem value="month">Month</MenuItem>
@@ -3644,15 +3660,24 @@ function LeadFiltersForm({ filters, onChange, employeeOptions, isChairman, searc
         <MenuItem value="">All</MenuItem>
         <MenuItem value="with">Has follow-up</MenuItem>
         <MenuItem value="without">No follow-up</MenuItem>
-        <MenuItem value="date">Follow-up date</MenuItem>
+        <MenuItem value="pending">Pending on a date</MenuItem>
+        <MenuItem value="completed">Completed on a date</MenuItem>
+        <MenuItem value="date">Any follow-up on a date</MenuItem>
       </TextField>
-      {filters.followup === "date" && (
+      {["date", "pending", "completed"].includes(filters.followup) && (
         <Box>
-          <Typography variant="caption" display="block">Follow-up Date</Typography>
+          <Typography variant="caption" display="block">
+            {filters.followup === "pending"
+              ? "Date of pending follow-up"
+              : filters.followup === "completed"
+                ? "Date of completed follow-up"
+                : "Follow-up Date"}
+          </Typography>
           <TextField
             fullWidth
             size="small"
             type="date"
+            required
             inputProps={{ "aria-label": "Follow-up Date" }}
             value={filters.followupDate}
             onChange={setField("followupDate")}
@@ -3706,6 +3731,7 @@ function LeadManagement() {
   const [assignOpen, setAssignOpen] = useState(false);  const [selectedIds, setSelectedIds] = useState([]);
   const [leadFilters, setLeadFilters] = useState({
     dateMode: "all",
+    dateField: "created",
     startDate: "",
     endDate: "",
     month: new Date().toISOString().slice(0, 7),
@@ -3773,16 +3799,19 @@ function LeadManagement() {
     if (leadFilters.dateMode === "range" && leadFilters.startDate && leadFilters.endDate) {
       params.set("dateFrom", leadFilters.startDate);
       params.set("dateTo", leadFilters.endDate);
+      params.set("dateField", leadFilters.dateField || "created");
     } else if (leadFilters.dateMode === "month" && leadFilters.month) {
       params.set("month", leadFilters.month);
+      params.set("dateField", leadFilters.dateField || "created");
     }
     leadFilters.statuses.forEach((status) => params.append("statuses", status));
     leadFilters.employees.forEach((employeeId) => params.append("employees", employeeId));
     if (leadFilters.serviceCategory) params.set("serviceCategory", leadFilters.serviceCategory);
-    if (leadFilters.followup && (leadFilters.followup !== "date" || leadFilters.followupDate)) {
+    const followupNeedsDate = ["date", "pending", "completed"].includes(leadFilters.followup);
+    if (leadFilters.followup && (!followupNeedsDate || leadFilters.followupDate)) {
       params.set("followup", leadFilters.followup);
     }
-    if (leadFilters.followup === "date" && leadFilters.followupDate) {
+    if (followupNeedsDate && leadFilters.followupDate) {
       params.set("followupDate", leadFilters.followupDate);
     }
     if (leadFilters.branch) params.set("branch", leadFilters.branch);
@@ -4078,7 +4107,7 @@ function LeadManagement() {
       case "feedback": return (
         <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1, maxWidth: 320 }}>
           <Typography sx={{ flex: 1, minWidth: 0, whiteSpace: "normal", overflowWrap: "anywhere" }}>
-            {lead.latest_feedback || "—"}
+            {displayLatestFeedback(lead.latest_feedback) || "—"}
           </Typography>
           {lead.latest_feedback && (
             <IconButton
@@ -4186,10 +4215,11 @@ function LeadManagement() {
           )}
         </Stack>
       )}
-      {(tab === 6 || tab === 3) && isChairman && (
+      {(tab === 6 || tab === 3 || tab === 9) && isChairman && (
         <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
           <Chip clickable label="Lead Control" onClick={() => setTab(6)} sx={{ height: 36, fontWeight: 600, bgcolor: tab === 6 ? "#174A85" : "#fff", color: tab === 6 ? "#fff" : "#17263A", border: "1px solid #BCC9D6" }} />
           <Chip clickable label={pendingCount > 0 ? `Pending Assignment (${pendingCount})` : "Pending Assignment"} onClick={() => setTab(3)} sx={{ height: 36, fontWeight: 600, bgcolor: tab === 3 ? "#174A85" : "#fff", color: tab === 3 ? "#fff" : "#17263A", border: "1px solid #BCC9D6" }} />
+          <Chip clickable label="Legacy Import" onClick={() => setTab(9)} sx={{ height: 36, fontWeight: 600, bgcolor: tab === 9 ? "#174A85" : "#fff", color: tab === 9 ? "#fff" : "#17263A", border: "1px solid #BCC9D6" }} />
         </Stack>
       )}
       {/* ── Tab 0: New Lead (opened from the "+ New Lead" button) ── */}
@@ -4227,6 +4257,7 @@ function LeadManagement() {
       {tab === 6 && isChairman && <RecyclingQueueTab daily canAct={currentUser.role === "chairman"} />}
       {tab === 7 && <ContactAttemptTab />}
       {tab === 8 && <WalkInDesk onSaved={fetchLeads} />}
+      {tab === 9 && isChairman && <RecyclingLegacy />}
       {tab === 10 && isChairman && <AdminSettings mode="settings" />}
       {tab === 11 && isChairman && <AdminSettings mode="technical" />}
 

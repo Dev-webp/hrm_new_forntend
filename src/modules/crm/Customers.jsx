@@ -9,7 +9,7 @@ import {
 import CloseIcon from "@mui/icons-material/Close";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 
-const API = import.meta.env.VITE_INVOICE_API_URL || "http://localhost:5000/api";
+const API = import.meta.env.VITE_INVOICE_API_URL || import.meta.env.VITE_API_URL || "https://invoice.vjcoverseas.com/api";
 
 const statusColor = (s) => s === "Active" ? "success" : s === "Inactive" ? "default" : "warning";
 const typeColor = (t) => t === "Business" ? "primary" : "secondary";
@@ -132,13 +132,13 @@ function CustomerFormDialog({ open, onClose, onSave, initial, title }) {
   useEffect(() => {
   if (!open) return;
 
-  fetch(`${API}/items`,  {
+  fetch(`${API}/items?limit=500`,  {
   headers: { Authorization: `Bearer ${localStorage.getItem("vjc_invoice_auth")}` }
 })
     .then((res) => res.json())
     .then((data) => {
       if (data.success) {
-        setServices(data.items || []);
+        setServices((data.items || []).filter((s) => s.active !== false && s.status !== "Inactive"));
       }
     })
     .catch((err) => console.log("Services load error", err));
@@ -311,6 +311,13 @@ const [services, setServices] = useState([]);
   const [customerOptions, setCustomerOptions] = useState([]);
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  // Lead → sale: quick customer capture (saved as a real customer linked to the lead)
+  const [custForm, setCustForm] = useState({ type: "Business", status: "Active", name: "", service_id: "", service_type: "", phone: "", email: "", gstin: "", address: "", city: "", state: "", notes: "" });
+  const [savingCustomer, setSavingCustomer] = useState(false);
+  const [custErrors, setCustErrors] = useState({});
+  // Service master pricing preview (server-computed; never trust client math)
+  const [selectedService, setSelectedService] = useState(null);
+  const [pricePreview, setPricePreview] = useState(null);
 
   useEffect(() => {
   if (!open) return;
@@ -334,9 +341,10 @@ const [services, setServices] = useState([]);
     setExtraServices([]);  
      setPassThroughExpenses([]);                       // ✅ NEW
   } else if (lead) {
-    // Opened from a lead's "Convert to Sale" / "Discount Request" button.
-    // No customer record is linked yet, so prefill the search with the lead's
-    // mobile number; staff picks (or creates) the matching customer.
+    // NEW — opened from a lead's "Convert to Sale" / "Discount Request" button.
+    // No customer record is linked yet, so just prefill the search box with
+    // the lead's mobile number; staff still picks (or creates) the matching
+    // customer below.
     setForm({
       ...EMPTY_INVOICE_FORM,
       serviceType: lead.service_type || "",
@@ -346,6 +354,23 @@ const [services, setServices] = useState([]);
     setPaxList([{ name: lead.lead_name || "" }]);
     setExtraServices([]);
     setPassThroughExpenses([]);
+    // Prefill the customer capture form from whatever the lead already has.
+    setCustForm({
+      type: "Business",
+      status: "Active",
+      name: lead.lead_name || "",
+      service_id: "",
+      service_type: lead.service_type || "",
+      phone: lead.contact_number || "",
+      email: lead.email || "",
+      gstin: "",
+      address: "",
+      city: "",
+      state: "",
+      notes: "",
+    });
+    setSelectedService(null);
+    setPricePreview(null);
   } else {
     setForm({ ...EMPTY_INVOICE_FORM });
     setCustomerSearch("");
@@ -383,7 +408,7 @@ useEffect(() => {
 
   const token = localStorage.getItem("vjc_invoice_auth");
 
-  fetch(`${API}/items`, {
+  fetch(`${API}/items?limit=500`, {
     headers: {
       Authorization: `Bearer ${token}`,
     },
@@ -391,13 +416,81 @@ useEffect(() => {
     .then((res) => res.json())
     .then((data) => {
       if (data.success) {
-        setServices(data.items || []);
+        setServices((data.items || []).filter((s) => s.active !== false && s.status !== "Inactive"));
       }
     })
     .catch((err) => {
       console.log("Services Load Error", err);
     });
 }, [open]);
+
+  // Save the lead's customer details as a real customer record (linked via lead_id).
+  const saveLeadCustomer = async () => {
+    const errs = {};
+    if (!custForm.name?.trim()) errs.name = "Customer Name is required";
+    if (!custForm.service_type) errs.service_type = "Service Type is required";
+    if (!custForm.phone?.trim()) errs.phone = "Phone is required";
+    if (custForm.type === "Business" && !custForm.gstin?.trim()) errs.gstin = "GST Number is required for Business";
+    if (Object.keys(errs).length) { setCustErrors(errs); return null; }
+    setCustErrors({});
+    setSavingCustomer(true);
+    try {
+      const token = localStorage.getItem("vjc_invoice_auth");
+      const res = await fetch(`${API}/customers`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          name: custForm.name.trim(),
+          phone: custForm.phone.trim(),
+          email: custForm.email?.trim() || null,
+          type: custForm.type,
+          status: custForm.status,
+          service_type: custForm.service_type || lead?.service_type || form.serviceType || null,
+          gstin: custForm.gstin?.trim() || null,
+          address: custForm.address?.trim() || null,
+          city: custForm.city?.trim() || null,
+          state: custForm.state?.trim() || null,
+          notes: custForm.notes?.trim() || null,
+          lead_id: lead?.id || null,
+        }),
+      });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.message || "Could not save customer");
+      const customer = data.customer;
+      setSelectedCustomer(customer);
+      setCustomerSearch(`[${customer.customer_id}] ${customer.name}`);
+      return customer;
+    } catch (err) {
+      alert("❌ " + err.message);
+      return null;
+    } finally {
+      setSavingCustomer(false);
+    }
+  };
+
+  // When a service is picked, fetch the server-computed price and prefill the fee.
+  const handleServiceChange = async (serviceName) => {
+    set("serviceType")({ target: { value: serviceName } });
+    const svc = services.find((s) => s.service_name === serviceName) || null;
+    setSelectedService(svc);
+    setPricePreview(null);
+    if (!svc) return;
+    // Always prefill the fee from the service master, even if the price preview fails.
+    if (svc.price !== undefined && svc.price !== null && svc.price !== "") {
+      setForm((prev) => ({ ...prev, totalAmount: String(svc.price) }));
+    }
+    try {
+      const token = localStorage.getItem("vjc_invoice_auth");
+      const res = await fetch(`${API}/items/${svc.id}/price`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (data.success) {
+        setPricePreview(data);
+        setForm((prev) => ({ ...prev, totalAmount: String(data.fee_paise / 100) }));
+      }
+    } catch { /* preview is best-effort; fee already prefilled above */ }
+  };
 
   const activeCustomer = selectedCustomer || customer;
 
@@ -437,7 +530,10 @@ const set = (field) => (e) =>
   }));
   const handleSubmit = async () => {
         const errs = {};
-    if (!activeCustomer) errs.clientName = "Client is required";
+    // Lead flow allows creating the customer inline, so it needs name+phone in custForm instead.
+    if (!activeCustomer && !(lead && custForm.name?.trim() && custForm.phone?.trim())) {
+      errs.clientName = "Client is required";
+    }
     if (!form.totalAmount) errs.totalAmount = "Total Amount is required";
     if (!discountOnly) {
       if (!form.paymentMode) errs.paymentMode = "Payment Mode is required";
@@ -454,6 +550,14 @@ if (needsRef && !form.referenceNo?.trim()) errs.referenceNo = `${refLabel} is re
 
     setLoading(true);
     try {
+      // Lead flow: the customer must be saved first (server enforces this too).
+      let resolvedCustomer = activeCustomer;
+      if (lead && !resolvedCustomer) {
+        resolvedCustomer = await saveLeadCustomer();
+        if (!resolvedCustomer) { setLoading(false); return; }
+      }
+      if (!resolvedCustomer) { setLoading(false); return; }
+
       let screenshotBase64 = null;
       if (form.attachment) {
         try {
@@ -468,9 +572,10 @@ const res = await fetch(`${API}/invoices`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({
-          customer_id: activeCustomer.id,
-          customer_name: activeCustomer.name,
-          customer_email: activeCustomer.email,
+          customer_id: resolvedCustomer.id,
+          customer_name: resolvedCustomer.name,
+          customer_email: resolvedCustomer.email,
+          item_id: selectedService?.id || null,
           original_invoice_id: form.original_invoice_id,
           invoice_type: form.invoiceType,
           currency: form.currency,
@@ -511,7 +616,7 @@ items: [
       if (result.success) {
         alert("✅ Invoice created! Email sent to Chairman successfully!");
         setForm({ ...EMPTY_INVOICE_FORM });
-        onSuccess && onSuccess(activeCustomer.id);
+        onSuccess && onSuccess(resolvedCustomer.id);
         onClose();
       } else {
         alert("❌ Error: " + result.message);
@@ -571,7 +676,9 @@ items: [
         </IconButton>
       </Box>
 
-            <DialogContent sx={{ px: 4, pt: 3, pb: 1 }}>
+            <DialogContent sx={{ px: 3, pt: 2, pb: 1 }}>
+        <Box sx={{ display: "flex", gap: 2.5, alignItems: "flex-start" }}>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
 
         <Box sx={{
           display: "flex", alignItems: "center", justifyContent: "space-between",
@@ -591,6 +698,11 @@ items: [
             {discountOnly ? "ON" : "OFF"}
           </Button>
         </Box>
+
+        {/* ── Section 1: Client & customer details ── */}
+        <Typography sx={{ fontSize: 14, fontWeight: 700, color: "#1565c0", mb: 1 }}>
+          1 · Client &amp; Customer Details
+        </Typography>
 
         {/* Top row */}
         <Box sx={{ display: "flex", alignItems: "flex-end", gap: 2, mb: 1 }}>
@@ -689,8 +801,88 @@ setSearchOpen(false);
             )}
           </Box>
 
+          {/* Customer details — same fields as Add Customer, prefilled from the lead */}
+          {lead && !selectedCustomer && (
+            <Box sx={{ flex: 3, border: "1px solid #90caf9", borderRadius: 2, p: 2, bgcolor: "#f5f9ff" }}>
+              <Typography sx={{ fontSize: 13, fontWeight: 700, color: "#1565c0", mb: 1.5 }}>
+                Customer Details — required before invoice / discount
+              </Typography>
+              <Box sx={{ display: "flex", gap: 1.5, flexWrap: "wrap" }}>
+                <TextField select size="small" label="Customer Type" value={custForm.type}
+                  onChange={(e) => setCustForm((p) => ({ ...p, type: e.target.value }))}
+                  sx={{ flex: "1 1 140px" }}>
+                  <MenuItem value="Business">Business</MenuItem>
+                  <MenuItem value="Individual">Individual</MenuItem>
+                </TextField>
+                <TextField select size="small" label="Status" value={custForm.status}
+                  onChange={(e) => setCustForm((p) => ({ ...p, status: e.target.value }))}
+                  sx={{ flex: "1 1 120px" }}>
+                  <MenuItem value="Active">Active</MenuItem>
+                  <MenuItem value="Inactive">Inactive</MenuItem>
+                </TextField>
+                <TextField size="small" label="Customer Name" required value={custForm.name}
+                  onChange={(e) => setCustForm((p) => ({ ...p, name: e.target.value }))}
+                  error={!!custErrors.name} helperText={custErrors.name}
+                  sx={{ flex: "2 1 200px" }} />
+                <TextField select size="small" label="Service Type" required value={custForm.service_type}
+                  onChange={(e) => setCustForm((p) => ({ ...p, service_type: e.target.value }))}
+                  error={!!custErrors.service_type} helperText={custErrors.service_type}
+                  sx={{ flex: "2 1 200px" }} SelectProps={{ displayEmpty: true }}>
+                  <MenuItem value="" disabled><em>Select service</em></MenuItem>
+                  {services.map((s) => <MenuItem key={s.id} value={s.service_name}>{s.service_name}</MenuItem>)}
+                </TextField>
+                <TextField size="small" label="Phone" required value={custForm.phone}
+                  onChange={(e) => setCustForm((p) => ({ ...p, phone: e.target.value }))}
+                  error={!!custErrors.phone} helperText={custErrors.phone}
+                  sx={{ flex: "1 1 140px" }} />
+                <TextField size="small" label="Email" value={custForm.email}
+                  onChange={(e) => setCustForm((p) => ({ ...p, email: e.target.value }))}
+                  sx={{ flex: "2 1 200px" }} />
+                <TextField size="small" label="GST Number"
+                  required={custForm.type === "Business"} value={custForm.gstin}
+                  onChange={(e) => setCustForm((p) => ({ ...p, gstin: e.target.value }))}
+                  error={!!custErrors.gstin} helperText={custErrors.gstin}
+                  sx={{ flex: "1 1 160px" }} />
+                <TextField size="small" label="Address" value={custForm.address}
+                  onChange={(e) => setCustForm((p) => ({ ...p, address: e.target.value }))}
+                  sx={{ flex: "2 1 220px" }} />
+                <TextField size="small" label="City" value={custForm.city}
+                  onChange={(e) => setCustForm((p) => ({ ...p, city: e.target.value }))}
+                  sx={{ flex: "1 1 130px" }} />
+                <TextField select size="small" label="State" value={custForm.state}
+                  onChange={(e) => setCustForm((p) => ({ ...p, state: e.target.value }))}
+                  sx={{ flex: "1 1 140px" }} SelectProps={{ displayEmpty: true }}>
+                  <MenuItem value="" disabled><em>Select</em></MenuItem>
+                  {STATES.map((s) => <MenuItem key={s} value={s}>{s}</MenuItem>)}
+                </TextField>
+                <Button size="small" variant="contained" onClick={saveLeadCustomer}
+                  disabled={savingCustomer}
+                  sx={{ alignSelf: "center", textTransform: "none", whiteSpace: "nowrap" }}>
+                  {savingCustomer ? "Saving…" : "Save Customer"}
+                </Button>
+              </Box>
+            </Box>
+          )}
+
+          {/* Service price preview — server-computed from the service master */}
+          {pricePreview && (
+            <Box sx={{ flex: 3, border: "1px solid #c8e6c9", borderRadius: 2, p: 1.5, bgcolor: "#f6fff6" }}>
+              <Typography sx={{ fontSize: 12, fontWeight: 700, color: "#2e7d32", mb: 0.5 }}>
+                {pricePreview.item.service_name} — {pricePreview.item.price_mode === "inclusive" ? "GST Inclusive" : "GST Exclusive"} @ {pricePreview.item.gst_rate_bp / 100}% GST
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                Fee ₹{pricePreview.fee_paise / 100} → Base ₹{pricePreview.base_paise / 100} + GST ₹{pricePreview.gst_paise / 100} = <strong>Payable ₹{pricePreview.payable_paise / 100}</strong>
+              </Typography>
+            </Box>
+          )}
+
           {/* Gap */}
           <Box sx={{ flex: 1 }} />
+
+          {/* ── Section 2: Invoice details ── */}
+          <Typography sx={{ fontSize: 14, fontWeight: 700, color: "#1565c0", mt: 2, mb: 1 }}>
+            2 · Invoice Details
+          </Typography>
 
           {/* Invoice Type */}
           <Box sx={{ flex: 1 }}>
@@ -845,6 +1037,11 @@ setSearchOpen(false);
 
           {/* LEFT */}
           <Box sx={{ flex: 1 }}>
+            {/* ── Section 3: Payment & totals ── */}
+            <Typography sx={{ fontSize: 14, fontWeight: 700, color: "#1565c0", mt: 2, mb: 1 }}>
+              3 · Payment &amp; Totals
+            </Typography>
+
             <FieldRow label="Payment Mode" required>
 <TextField
                 select fullWidth size="small" value={form.paymentMode}
@@ -1057,7 +1254,7 @@ onBlur={(e) => setForm(prev => ({ ...prev, discount: e.target.value.replace(/[^0
             <FieldRow label="Service Type" required>
               <TextField
                 select fullWidth size="small" value={form.serviceType}
-                onChange={set("serviceType")}
+                onChange={(e) => handleServiceChange(e.target.value)}
                 error={!!invoiceErrors.serviceType}
                 helperText={invoiceErrors.serviceType}
                 SelectProps={{ displayEmpty: true }}
@@ -1100,6 +1297,40 @@ onBlur={(e) => setForm(prev => ({ ...prev, discount: e.target.value.replace(/[^0
             </FieldRow>
           </Box>
         </Box>
+        </Box>{/* end left column */}
+
+        {/* Right: live invoice summary (sticky, like the sales-desk prototype) */}
+        <Box sx={{
+          width: 300, flexShrink: 0, position: "sticky", top: 8,
+          border: "1px solid #90caf9", borderRadius: 2, p: 2, bgcolor: "#f5f9ff",
+        }}>
+          <Typography sx={{ fontSize: 14, fontWeight: 700, color: "#1565c0", mb: 1 }}>
+            Invoice Summary
+          </Typography>
+          {[
+            ["Lead", lead?.lead_name || "—"],
+            ["Customer", activeCustomer?.name || custForm.name || "Not set"],
+            ["Service", selectedService?.service_name || form.serviceType || "Not set"],
+            ["Total amount", `₹${Number(totalAmountNum || 0).toLocaleString("en-IN")}`],
+            discountNum > 0 ? ["Discount", `− ₹${Number(discountNum).toLocaleString("en-IN")}`] : null,
+            ["Invoice amount", `₹${Number(invoiceAmount || 0).toLocaleString("en-IN")}`],
+            [taxType === "IGST" ? `IGST (${taxPercent}%)` : `CGST + SGST (${taxPercent}%)`, `₹${Number(taxAmount || 0).toLocaleString("en-IN")}`],
+            ["Grand total", `₹${Number(grandTotalWithPassThrough || 0).toLocaleString("en-IN")}`, true],
+            ["Paid", `₹${Number(paidAmountNum || 0).toLocaleString("en-IN")}`],
+          ].filter(Boolean).map(([label, value, strong]) => (
+            <Box key={label} sx={{ display: "flex", justifyContent: "space-between", py: 0.4, borderBottom: "1px dashed #90caf9" }}>
+              <Typography variant="body2" color="text.secondary">{label}</Typography>
+              <Typography variant="body2" fontWeight={strong ? 700 : 600}>{value}</Typography>
+            </Box>
+          ))}
+          <Box sx={{ display: "flex", justifyContent: "space-between", py: 0.8, mt: 0.5, bgcolor: "#e3f2fd", borderRadius: 1, px: 1 }}>
+            <Typography variant="body2" fontWeight={700}>Balance</Typography>
+            <Typography variant="body2" fontWeight={700} color="#0d47a1">
+              ₹{Number(balanceAmount || 0).toLocaleString("en-IN")}
+            </Typography>
+          </Box>
+        </Box>
+        </Box>{/* end flex row */}
       </DialogContent>
 
       <Divider sx={{ mt: 2 }} />
@@ -1579,10 +1810,30 @@ const displayCustomers = sortedCustomers.filter((customer) => {
   }}
 >
             <TableHead sx={{ bgcolor: "#f5f5f5" }}>
-                            <TableRow><TableCell sx={{ fontWeight: 700, ...stickyHead(0, 110) }}>Customer ID</TableCell><TableCell sx={{ fontWeight: 700, ...stickyHead(110, 260) }}>Customer Name</TableCell><TableCell sx={{ fontWeight: 700, ...stickyHead(370, 220, true) }}>Service Type</TableCell><TableCell sx={{ fontWeight: 700 }}>Phone</TableCell><TableCell sx={{ fontWeight: 700 }}>Type</TableCell><TableCell sx={{ fontWeight: 700 }}>Payment </TableCell><TableCell sx={{ fontWeight: 700 }}>Outstanding</TableCell><TableCell sx={{ fontWeight: 700 }}>Last Transaction</TableCell><TableCell sx={{ fontWeight: 700, minWidth: 230 }}>Actions</TableCell><TableCell sx={{ fontWeight: 700 }}>PDFs</TableCell><TableCell sx={{ fontWeight: 700 }}>Ops</TableCell><TableCell sx={{ fontWeight: 700 }}>Discount Status</TableCell><TableCell sx={{ fontWeight: 700 }}>Status</TableCell></TableRow>
+                            <TableRow>
+<TableCell sx={{ fontWeight: 700, ...stickyHead(0, 110) }}>Customer ID</TableCell>
+<TableCell sx={{ fontWeight: 700, ...stickyHead(110, 260) }}>Customer Name</TableCell>
+<TableCell sx={{ fontWeight: 700, ...stickyHead(370, 220, true) }}>Service Type</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Phone</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Type</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Payment </TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Outstanding</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Last Transaction</TableCell>
+                               <TableCell sx={{ fontWeight: 700, minWidth: 230 }}>Actions</TableCell>
+                               <TableCell sx={{ fontWeight: 700 }}>PDFs</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Ops</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Discount Status</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Status</TableCell>
+              </TableRow>
             </TableHead>
             <TableBody>
-              {customers.length === 0 && (<TableRow><TableCell colSpan={13} align="center" sx={{ py: 4, color: "text.secondary" }}>No customers found. Click "+ ADD CUSTOMER" to create a customer.</TableCell></TableRow>)}
+              {customers.length === 0 && (
+                <TableRow>
+                                                                                                                                             <TableCell colSpan={13} align="center" sx={{ py: 4, color: "text.secondary" }}>
+                    No customers found. Click "+ ADD CUSTOMER" to create a customer.
+                  </TableCell>
+                </TableRow>
+              )}
 {displayCustomers.map((customer) => (
   
 <TableRow

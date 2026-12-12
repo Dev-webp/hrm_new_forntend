@@ -1,15 +1,20 @@
 import { useState, useEffect } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   Box, Typography, Table, TableBody, TableCell, TableContainer, TableHead,
   TableRow, Paper, Button, Chip, CircularProgress, Alert, Dialog,
   DialogTitle, DialogContent, DialogActions, Divider, Grid, Pagination,
 } from "@mui/material";
 
-const API = import.meta.env.VITE_INVOICE_API_URL || "https://invoice.vjcoverseas.com/api";
-
+const API = import.meta.env.VITE_INVOICE_API_URL || import.meta.env.VITE_API_URL || "https://invoice.vjcoverseas.com/api";
 const fmt = (n) => "₹" + Number(n || 0).toLocaleString("en-IN");
 
-function ApprovalRequests() {
+function ApprovalRequests({ onOpenDiscountApprovals }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const basePath = location.pathname.replace(/\/invoice\/approvals.*$/, "");
+  const openDiscountApprovals = onOpenDiscountApprovals
+    || (() => navigate(`${basePath}/invoice/discount-approvals`));
   const [invoices, setInvoices] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -116,9 +121,14 @@ function ApprovalRequests() {
 
   return (
     <Box>
-      <Typography variant="h4" fontWeight="bold" sx={{ mb: 3 }}>
-        Approval Requests
-      </Typography>
+      <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 3, gap: 2, flexWrap: "wrap" }}>
+        <Typography variant="h4" fontWeight="bold">
+          Approval Requests
+        </Typography>
+        <Button variant="outlined" onClick={openDiscountApprovals}>
+          Discount Approvals
+        </Button>
+      </Box>
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
@@ -134,10 +144,24 @@ function ApprovalRequests() {
           }}
         >
           <TableHead sx={{ bgcolor: "#f5f5f5" }}>
-           <TableRow><TableCell><strong>Invoice #</strong></TableCell><TableCell><strong>Customer</strong></TableCell><TableCell sx={{ whiteSpace: "nowrap" }}><strong>Sales Consultant</strong></TableCell><TableCell><strong>Service Type</strong></TableCell><TableCell><strong>Grand Total</strong></TableCell><TableCell><strong>Status</strong></TableCell><TableCell><strong>Actions</strong></TableCell></TableRow>
+           <TableRow>
+              <TableCell><strong>Invoice #</strong></TableCell>
+              <TableCell><strong>Customer</strong></TableCell>
+              <TableCell sx={{ whiteSpace: "nowrap" }}><strong>Sales Consultant</strong></TableCell>
+              <TableCell><strong>Service Type</strong></TableCell>
+              <TableCell><strong>Grand Total</strong></TableCell>
+              <TableCell><strong>Status</strong></TableCell>
+              <TableCell><strong>Actions</strong></TableCell>
+            </TableRow>
           </TableHead>
           <TableBody>
-            {invoices.length === 0 ? (<TableRow><TableCell colSpan={7} align="center" sx={{ py: 4, color: "text.secondary" }}>No pending invoices for approval.</TableCell></TableRow>) : invoices.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((inv) => (
+            {invoices.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={7} align="center" sx={{ py: 4, color: "text.secondary" }}>
+                  No pending invoices for approval.
+                </TableCell>
+              </TableRow>
+            ) : invoices.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((inv) => (
               <TableRow key={inv.id} hover>
                 <TableCell sx={{ color: "#1976d2", fontWeight: "bold" }}>{inv.invoice_number}</TableCell>
                 <TableCell>{inv.customer_name}</TableCell>
