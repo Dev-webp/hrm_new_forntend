@@ -35,6 +35,7 @@ const API_REPORT_MAP = {
   agentPerformanceReport: "/reports/agent-performance",   // NEW
   discountAnalytics:      "/reports/discount-analytics",
 };
+const PAYMENT_MODES = ["UPI", "Bank Transfer", "Card", "Cheque", "Cash"];
 
 // ─── Mock Data (for reports not yet connected — Expenses/Taxes/Projects/Activity) ──
 const MOCK_DATA = {
@@ -199,7 +200,7 @@ function StatusBadge({ status }) {
   );
 }
 
-function Table({ columns, rows, compact = false }) {
+function Table({ columns, rows, compact = false, onRowClick }) {
   return (
     <div style={{ overflowX: "auto" }}>
       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: compact ? 12 : 14 }}>
@@ -217,7 +218,12 @@ function Table({ columns, rows, compact = false }) {
             <tr><td colSpan={columns.length} style={{ textAlign: "center", padding: 32, color: "#bbb" }}>No data available</td></tr>
           )}
           {rows.map((row, i) => (
-            <tr key={i} style={{ borderTop: "1px solid #f0f0f0" }}>
+            <tr
+              key={i}
+              onClick={onRowClick ? () => onRowClick(row) : undefined}
+              title={onRowClick ? "Click to view payment mode breakdown" : undefined}
+              style={{ borderTop: "1px solid #f0f0f0", cursor: onRowClick ? "pointer" : "default" }}
+            >
               {columns.map(c => (
                 <td key={c.key} style={{ padding: compact ? "9px 8px" : "11px 14px", color: c.mono ? "#1a73e8" : "#333", fontWeight: c.bold ? 600 : 400 }}>
                   {c.badge ? <StatusBadge status={row[c.key]} /> : c.currency ? fmt(row[c.key]) : row[c.key]}
@@ -241,11 +247,14 @@ function ReportView({ reportId, onBack }) {
   const [spYear, setSpYear]   = useState(String(new Date().getFullYear()));
   const [spMonth, setSpMonth] = useState("all");
   const [spDay, setSpDay]     = useState("all");
+  const [spPaymentMode, setSpPaymentMode] = useState("all");
+  const [selectedSalesPersonId, setSelectedSalesPersonId] = useState(null);
   const [consultantFilter, setConsultantFilter] = useState("all");
 
   const apiPath = API_REPORT_MAP[reportId];
+  const isSalesBySalesPerson = reportId === "salesBySalesPerson";
   const isSalesPersonReport =
-    reportId === "salesBySalesPerson" ||
+    isSalesBySalesPerson ||
     reportId === "leadSourceReport" ||
     reportId === "agentPerformanceReport";
   const isDiscountAnalytics = reportId === "discountAnalytics";
@@ -257,14 +266,19 @@ function ReportView({ reportId, onBack }) {
     const params = isDiscountAnalytics
       ? { year: spYear }
       : isSalesPersonReport
-      ? { year: spYear, month: spMonth !== "all" ? spMonth : undefined, day: spDay !== "all" ? spDay : undefined }
+      ? {
+          year: spYear,
+          month: spMonth !== "all" ? spMonth : undefined,
+          day: spDay !== "all" ? spDay : undefined,
+          paymentMode: isSalesBySalesPerson && spPaymentMode !== "all" ? spPaymentMode : undefined,
+        }
       : { dateRange };
     API.get(apiPath, { params })
       .then((res) => { if (active) setLiveData(res.data.data || (isDiscountAnalytics ? {} : [])); })
       .catch(() => { if (active) setError("Failed to load report data.please check whether the backend is running."); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [reportId, dateRange, spYear, spMonth, spDay, apiPath, isDiscountAnalytics, isSalesPersonReport]);
+  }, [reportId, dateRange, spYear, spMonth, spDay, spPaymentMode, apiPath, isDiscountAnalytics, isSalesPersonReport, isSalesBySalesPerson]);
   const views = {
     // ✅ CONNECTED TO BACKEND
     salesByCustomer: () => (
@@ -399,6 +413,7 @@ function ReportView({ reportId, onBack }) {
   const totalPaid = liveData.reduce((s, r) => s + r.paid, 0);
   const totalPending = liveData.reduce((s, r) => s + r.pending, 0);
   const totalInvoices = liveData.reduce((s, r) => s + r.invoices, 0);
+  const selectedSalesPerson = filtered.find(r => r.userId === selectedSalesPersonId);
   return (
     <>
       <div style={{ display: "flex", gap: 14, marginBottom: 20, flexWrap: "wrap" }}>
@@ -425,17 +440,44 @@ function ReportView({ reportId, onBack }) {
           }}
         />
       </div>
+      <div style={{ marginBottom: 8, fontSize: 12, color: "#7b8799" }}>
+        Click a salesperson row to see the amount received by each payment mode.
+      </div>
       <Table
         columns={[
           { key: "person", label: "Sales Person", mono: true },
           { key: "email", label: "Email" },
           { key: "invoices", label: "Invoices", bold: true },
+          { key: "paymentModes", label: "Payment Mode" },
           { key: "amount", label: "Total Sales", currency: true, bold: true },
           { key: "paid", label: "Paid", currency: true },
           { key: "pending", label: "Pending", currency: true },
         ]}
         rows={filtered}
+        onRowClick={(row) => setSelectedSalesPersonId((current) => current === row.userId ? null : row.userId)}
       />
+      {selectedSalesPerson && (
+        <div style={{ marginTop: 16, padding: 16, border: "1px solid #e8edf4", borderRadius: 10, background: "#fbfcff" }}>
+          <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 4 }}>
+            {selectedSalesPerson.person} — received by payment mode
+          </div>
+          <div style={{ fontSize: 12, color: "#7b8799", marginBottom: 12 }}>
+            Collected amounts recorded for the selected date and mode filters.
+          </div>
+          {selectedSalesPerson.paymentModeBreakdown?.length ? (
+            <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+              {selectedSalesPerson.paymentModeBreakdown.map(({ mode, amount }) => (
+                <div key={mode} style={{ minWidth: 150, padding: "12px 14px", borderRadius: 8, background: "#fff", border: "1px solid #e8edf4" }}>
+                  <div style={{ fontSize: 12, color: "#7b8799" }}>{mode}</div>
+                  <div style={{ fontSize: 18, fontWeight: 700, color: "#1a73e8" }}>{fmt(amount)}</div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div style={{ fontSize: 13, color: "#7b8799" }}>No payment amounts are recorded for this salesperson in the selected period.</div>
+          )}
+        </div>
+      )}
     </>
   );
 },
@@ -776,6 +818,15 @@ function ReportView({ reportId, onBack }) {
               <option value="all">All Days</option>
               {Array.from({ length: 31 }, (_, i) => i + 1).map(d => <option key={d} value={d}>{d}</option>)}
             </select>
+            {isSalesBySalesPerson && (
+              <>
+                <span style={{ fontSize: 13, color: "#888", fontWeight: 600 }}>Payment Mode:</span>
+                <select value={spPaymentMode} onChange={e => setSpPaymentMode(e.target.value)} style={{ padding: "6px 12px", borderRadius: 7, border: "1px solid #ddd", fontSize: 13 }}>
+                  <option value="all">All Modes</option>
+                  {PAYMENT_MODES.map(mode => <option key={mode} value={mode}>{mode}</option>)}
+                </select>
+              </>
+            )}
           </>
         ) : (
           <>

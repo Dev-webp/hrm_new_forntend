@@ -1960,6 +1960,7 @@ function PendingAssignmentTab() {
         open={followupOpen}
         onClose={() => setFollowupOpen(false)}
         lead={followupLead}
+        onChanged={fetchPending}
       />
 
       <LeadDrawer
@@ -2364,7 +2365,7 @@ const calAddDays = (d, n) => {
 const calStartOfWeek = (d) => calAddDays(d, -d.getDay());
 
 // ── NEW: Followup / Appointment popup (share icon click chesthe open avtundi) ──
-function FollowupDialog({ open, onClose, lead }) {
+function FollowupDialog({ open, onClose, lead, onChanged }) {
   const [info, setInfo] = useState(null);
   const [followups, setFollowups] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -2423,6 +2424,7 @@ function FollowupDialog({ open, onClose, lead }) {
       const data = await res.json();
       if (data.success) {
         setDate(""); setTime(""); setRemarks(""); setPage(1);
+        onChanged?.();
         load();
       } else {
         alert("❌ " + (data.message || "Failed to save followup"));
@@ -2443,6 +2445,7 @@ function FollowupDialog({ open, onClose, lead }) {
       const data = await res.json();
       if (data.success) {
         setFollowups((prev) => prev.map((f) => (f.id === id ? { ...f, done: true } : f)));
+        onChanged?.();
       } else {
         alert("❌ " + (data.message || "Not authorized"));
       }
@@ -2468,6 +2471,7 @@ function FollowupDialog({ open, onClose, lead }) {
       if (data.success) {
         setDoneId(null);
         setDoneRemark("");
+        onChanged?.();
         load();
       } else {
         alert("❌ " + (data.message || "Not authorized"));
@@ -3470,7 +3474,7 @@ function DeadEnquiryTab({ filters, setFilters, search, setSearch, filtersOpen, s
         </TableContainer>
       )}
 
-      <FollowupDialog open={fuOpen} onClose={() => setFuOpen(false)} lead={fuLead} />
+      <FollowupDialog open={fuOpen} onClose={() => setFuOpen(false)} lead={fuLead} onChanged={fetchDead} />
       <NotesDialog open={notesOpen} onClose={() => setNotesOpen(false)} lead={notesLead} onSaved={fetchDead} />
       <AssignEnquiryDialog
         open={assignOpen}
@@ -4521,6 +4525,7 @@ function LeadManagement() {
         open={followupOpen}
         onClose={() => setFollowupOpen(false)}
         lead={followupLead}
+        onChanged={fetchLeads}
       />
       <FollowupCalendarDialog
         open={calendarOpen}

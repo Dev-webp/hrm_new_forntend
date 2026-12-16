@@ -47,7 +47,9 @@ const calcGST = (price, gstPercent) => {
 };
 
 function Items() {
-  const isAdmin = (() => { try { return JSON.parse(localStorage.getItem("vjc_invoice_user") || "{}").role === "chairman"; } catch { return false; } })();
+  const currentUser = (() => { try { return JSON.parse(localStorage.getItem("vjc_invoice_user") || "{}"); } catch { return {}; } })();
+  const isAdmin = currentUser.role === "chairman";
+  const canAddServices = isAdmin || currentUser.permissions?.services === true;
   const [items, setItems] = useState([]);
   const [stats, setStats] = useState({ total_items: 0, active_items: 0, total_revenue: 0 });
 const [loading, setLoading] = useState(false);
@@ -203,7 +205,7 @@ const res = await axios.delete(`${API_BASE}/${id}`, authHeader());
   };
 
   // ✅ Reusable form fields
-  const renderFormFields = (formData, setFormData) => (
+  const renderFormFields = (formData, setFormData, allowStatus = true) => (
     <>
       <TextField
         fullWidth margin="normal" label="Service Name *"
@@ -272,14 +274,16 @@ const res = await axios.delete(`${API_BASE}/${id}`, authHeader());
         value={formData.description}
         onChange={(e) => setFormData({ ...formData, description: e.target.value })}
       />
-      <TextField
-        select fullWidth margin="normal" label="Status"
-        value={formData.status}
-        onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-      >
-        <MenuItem value="Active">Active</MenuItem>
-        <MenuItem value="Inactive">Inactive</MenuItem>
-      </TextField>
+      {allowStatus && (
+        <TextField
+          select fullWidth margin="normal" label="Status"
+          value={formData.status}
+          onChange={(e) => setFormData({ ...formData, status: e.target.value })}
+        >
+          <MenuItem value="Active">Active</MenuItem>
+          <MenuItem value="Inactive">Inactive</MenuItem>
+        </TextField>
+      )}
     </>
   );
 
@@ -340,7 +344,7 @@ const res = await axios.delete(`${API_BASE}/${id}`, authHeader());
             sx={{ width: "300px" }}
           />
         </Box>
-        {isAdmin && (
+        {canAddServices && (
           <Button variant="contained" onClick={() => { setErrors({}); setOpen(true); }}>
             + Add Service
           </Button>
@@ -449,7 +453,7 @@ const res = await axios.delete(`${API_BASE}/${id}`, authHeader());
       {/* ✅ ADD Dialog */}
       <Dialog open={open} onClose={() => setOpen(false)} maxWidth="md" fullWidth>
         <DialogTitle>Add New Service</DialogTitle>
-        <DialogContent>{renderFormFields(newItem, setNewItem)}</DialogContent>
+        <DialogContent>{renderFormFields(newItem, setNewItem, isAdmin)}</DialogContent>
         <DialogActions>
           <Button onClick={() => { setOpen(false); setErrors({}); }}>Cancel</Button>
           <Button variant="contained" onClick={handleAddItem}>Save Service</Button>
