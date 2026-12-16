@@ -161,7 +161,7 @@ export default function LeadProfileHistory() {
 
             <Box sx={{ px: 0.5 }}>
               <DetailRow label="Created Date" value={fmtDateTime(lead?.created_at)} />
-              <DetailRow label="Updated Date" value={fmtDateTime(lead?.updated_at)} />
+              <DetailRow label="Updated Date" value={fmtDateTime(lead?.latest_activity_at || lead?.updated_at)} />
               <DetailRow label="Client ID" value={lead?.client_id} />
               <DetailRow label="Alt. Mobile" value={lead?.alternate_contact_number} />
               <DetailRow label="Email" value={lead?.email} />

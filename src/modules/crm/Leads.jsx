@@ -1791,7 +1791,10 @@ function PendingAssignmentTab() {
       );
       case "sla": return <SlaCountdown deadline={lead.sla_deadline} status={lead.status} />;
       case "created": return lead.created_at ? fmtD(lead.created_at) : "—";
-      case "updated": return lead.updated_at ? fmtD(lead.updated_at) : "—";
+      case "updated": {
+        const updatedAt = lead.latest_activity_at || lead.updated_at;
+        return updatedAt ? fmtD(updatedAt) : "—";
+      }
       default: return "—";
     }
   };
@@ -3085,7 +3088,9 @@ function DeadEnquiryTab({ filters, setFilters, search, setSearch, filtersOpen, s
       worksheet.addRow(headers);
       rows.forEach((lead) => {
         const row = worksheet.addRow(headers.map((header) => {
-          const value = lead[header];
+          const value = header === "updated_at"
+            ? lead.latest_activity_at || lead.updated_at
+            : lead[header];
           if (["created_at", "updated_at", "assigned_at"].includes(header)) return formatExportDateTime(value);
           return value == null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
         }));
@@ -3553,6 +3558,7 @@ function LeadFiltersForm({ filters, onChange, employeeOptions, isChairman, searc
       <TextField select size="small" label="Date field" value={filters.dateField || "created"} onChange={setField("dateField")}>
         <MenuItem value="created">Lead created date</MenuItem>
         <MenuItem value="assigned">Lead assigned date</MenuItem>
+        <MenuItem value="updated">Lead updated date</MenuItem>
       </TextField>
       <FormControl size="small" fullWidth>
         <InputLabel id="lead-date-mode-label">Date filter</InputLabel>
@@ -4013,7 +4019,9 @@ function LeadManagement() {
       worksheet.addRow(headers);
       exportLeads.forEach((lead) => {
         const row = worksheet.addRow(headers.map((header) => {
-          const value = lead[header];
+          const value = header === 'updated_at'
+            ? lead.latest_activity_at || lead.updated_at
+            : lead[header];
           if (value === null || value === undefined) return '';
           if (['created_at', 'updated_at', 'assigned_at'].includes(header)) return formatExportDateTime(value);
           return typeof value === 'object' ? JSON.stringify(value) : String(value);
@@ -4127,7 +4135,10 @@ function LeadManagement() {
       );
       case "sla": return <SlaCountdown deadline={lead.sla_deadline} status={lead.status} />;
       case "created": return lead.created_at ? fmtD(lead.created_at) : "—";
-      case "updated": return lead.updated_at ? fmtD(lead.updated_at) : "—";
+      case "updated": {
+        const updatedAt = lead.latest_activity_at || lead.updated_at;
+        return updatedAt ? fmtD(updatedAt) : "—";
+      }
       default: return "—";
     }
   };

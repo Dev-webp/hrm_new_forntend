@@ -157,7 +157,7 @@ export default function LeadDrawer({ lead, onClose, onFollowup, onNotes, onChang
           <Field label="Assigned to">{lead.assigned_to_name || "Not assigned"}</Field>
           <Field label="Assigned by">{lead.assigned_by_name}</Field>
           <Field label="Created">{fmtDateTime(lead.created_at)}</Field>
-          <Field label="Last updated">{fmtDateTime(lead.updated_at)}</Field>
+          <Field label="Last updated">{fmtDateTime(lead.latest_activity_at || lead.updated_at)}</Field>
           <Field label="SLA deadline">{fmtDateTime(lead.sla_deadline)}</Field>
         </Box>
       </Box>
