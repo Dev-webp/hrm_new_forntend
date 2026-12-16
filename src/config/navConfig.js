@@ -51,6 +51,18 @@ export const NAV_MODULES = [
     ],
   },
   {
+    module: "Courses",
+    items: [
+      {
+        slug: "/courses",
+        icon: "fa-graduation-cap",
+        label: "Courses",
+        roles: ["admin", "manager", "sub-admin"],
+        invoicePermission: "customers",
+      },
+    ],
+  },
+  {
     module: "Approvals",
     items: [
       {

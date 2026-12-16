@@ -91,6 +91,10 @@ const Items = lazy(
   () => import("../../modules/invoice/Items")
 );
 
+const Courses = lazy(
+  () => import("../../modules/invoice/Courses")
+);
+
 const InvoiceEmployees = lazy(
   () => import("../../modules/invoice/Employees")
 );
@@ -456,6 +460,15 @@ function AdminRoutes() {
           <Route
             path="invoice/employees"
             element={<InvoiceEmployees />}
+          />
+
+          {/* ==================================================
+              COURSES (PHP course finder — invoice backend)
+          ================================================== */}
+
+          <Route
+            path="courses"
+            element={<Courses />}
           />
 
           {/* ==================================================

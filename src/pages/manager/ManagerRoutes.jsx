@@ -30,6 +30,7 @@ const Expenses = lazy(() => import("../../modules/invoice/Expenses"));
 const InvoiceReports = lazy(() => import("../../modules/invoice/Reports"));
 const InvoiceDashboard = lazy(() => import("../../modules/invoice/Dashboard"));
 const Items = lazy(() => import("../../modules/invoice/Items"));
+const Courses = lazy(() => import("../../modules/invoice/Courses"));
 
 
 const PLACEHOLDER_TITLES = {
@@ -85,6 +86,7 @@ function ManagerRoutes() {
 <Route path="invoice/reports" element={<InvoiceReports />} />
 <Route path="invoice/dashboard" element={<InvoiceDashboard />} />
 <Route path="invoice/items" element={<Items />} />
+<Route path="courses" element={<Courses />} />
 
         {placeholderSlugs.map((slug) => (
           <Route

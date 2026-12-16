@@ -26,6 +26,7 @@ const Leads = lazy(() => import("../../modules/crm/Leads"));
 const Customers = lazy(() => import("../../modules/crm/Customers"));
 const Reports = lazy(() => import("../../modules/invoice/Reports"));
 const Items = lazy(() => import("../../modules/invoice/Items"));
+const Courses = lazy(() => import("../../modules/invoice/Courses"));
 
 export default function SubAdminRoutes() {
   return (
@@ -56,6 +57,7 @@ export default function SubAdminRoutes() {
           <Route path="invoice/items" element={<Items />} />
           <Route path="crm/leads" element={<Leads />} />
           <Route path="crm/customers" element={<Customers />} />
+          <Route path="courses" element={<Courses />} />
           <Route path="*" element={<Navigate to="/sub-admin" replace />} />
         </Routes>
       </Suspense>
