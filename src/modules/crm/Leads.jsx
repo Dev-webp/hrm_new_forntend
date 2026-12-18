@@ -4223,8 +4223,15 @@ function LeadManagement() {
               />
               <Chip
                 clickable
-                label="Follow-up pending"
-                onClick={() => setLeadFilters((f) => ({ ...f, followup: f.followup === "pending" ? "" : "pending", followupDate: "" }))}
+                label="Pending today"
+                onClick={() => {
+                  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+                  setLeadFilters((f) => ({
+                    ...f,
+                    followup: f.followup === "pending" && f.followupDate === today ? "" : "pending",
+                    followupDate: f.followup === "pending" && f.followupDate === today ? "" : today,
+                  }));
+                }}
                 sx={{ height: 36, fontWeight: 600, bgcolor: leadFilters.followup === "pending" ? "#9A3412" : "#fff", color: leadFilters.followup === "pending" ? "#fff" : "#9A3412", border: "1px solid #BCC9D6" }}
               />
             </>
