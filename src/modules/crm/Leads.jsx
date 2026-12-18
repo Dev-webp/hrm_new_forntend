@@ -4217,8 +4217,14 @@ function LeadManagement() {
             <>
               <Chip
                 clickable
-                label="No follow-up"
-                onClick={() => setLeadFilters((f) => ({ ...f, followup: f.followup === "without" ? "" : "without", followupDate: "" }))}
+                label="No follow-up (7d)"
+                onClick={() => {
+                  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+                  const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+                  setLeadFilters((f) => f.followup === "without"
+                    ? { ...f, followup: "", followupDate: "" }
+                    : { ...f, followup: "without", followupDate: "", dateMode: "range", dateField: "created", startDate: weekAgo, endDate: today });
+                }}
                 sx={{ height: 36, fontWeight: 600, bgcolor: leadFilters.followup === "without" ? "#B3261E" : "#fff", color: leadFilters.followup === "without" ? "#fff" : "#9A1F18", border: "1px solid #BCC9D6" }}
               />
               <Chip
