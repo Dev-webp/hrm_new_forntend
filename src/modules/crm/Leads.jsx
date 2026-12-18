@@ -3029,11 +3029,10 @@ function DeadEnquiryTab({ filters, setFilters, search, setSearch, filtersOpen, s
     }
     filters.employees.forEach((employeeId) => params.append("employees", employeeId));
     if (filters.serviceCategory) params.set("serviceCategory", filters.serviceCategory);
-    const followupNeedsDate = ["date", "pending", "completed"].includes(filters.followup);
-    if (filters.followup && (!followupNeedsDate || filters.followupDate)) {
+    if (filters.followup && (filters.followup !== "date" || filters.followupDate)) {
       params.set("followup", filters.followup);
     }
-    if (followupNeedsDate && filters.followupDate) {
+    if (filters.followupDate) {
       params.set("followupDate", filters.followupDate);
     }
     if (filters.branch) params.set("branch", filters.branch);
@@ -3687,7 +3686,7 @@ function LeadFiltersForm({ filters, onChange, employeeOptions, isChairman, searc
             fullWidth
             size="small"
             type="date"
-            required
+            required={filters.followup === "date"}
             inputProps={{ "aria-label": "Follow-up Date" }}
             value={filters.followupDate}
             onChange={setField("followupDate")}
@@ -3817,11 +3816,10 @@ function LeadManagement() {
     leadFilters.statuses.forEach((status) => params.append("statuses", status));
     leadFilters.employees.forEach((employeeId) => params.append("employees", employeeId));
     if (leadFilters.serviceCategory) params.set("serviceCategory", leadFilters.serviceCategory);
-    const followupNeedsDate = ["date", "pending", "completed"].includes(leadFilters.followup);
-    if (leadFilters.followup && (!followupNeedsDate || leadFilters.followupDate)) {
+    if (leadFilters.followup && (leadFilters.followup !== "date" || leadFilters.followupDate)) {
       params.set("followup", leadFilters.followup);
     }
-    if (followupNeedsDate && leadFilters.followupDate) {
+    if (leadFilters.followupDate) {
       params.set("followupDate", leadFilters.followupDate);
     }
     if (leadFilters.branch) params.set("branch", leadFilters.branch);
@@ -4215,6 +4213,22 @@ function LeadManagement() {
         <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
           <Chip clickable label="Active" onClick={() => setTab(1)} sx={{ height: 36, fontWeight: 600, bgcolor: tab === 1 ? "#174A85" : "#fff", color: tab === 1 ? "#fff" : "#17263A", border: "1px solid #BCC9D6" }} />
           <Chip clickable label="Dead" onClick={() => setTab(5)} sx={{ height: 36, fontWeight: 600, bgcolor: tab === 5 ? "#174A85" : "#fff", color: tab === 5 ? "#fff" : "#17263A", border: "1px solid #BCC9D6" }} />
+          {tab === 1 && (
+            <>
+              <Chip
+                clickable
+                label="No follow-up"
+                onClick={() => setLeadFilters((f) => ({ ...f, followup: f.followup === "without" ? "" : "without", followupDate: "" }))}
+                sx={{ height: 36, fontWeight: 600, bgcolor: leadFilters.followup === "without" ? "#B3261E" : "#fff", color: leadFilters.followup === "without" ? "#fff" : "#9A1F18", border: "1px solid #BCC9D6" }}
+              />
+              <Chip
+                clickable
+                label="Follow-up pending"
+                onClick={() => setLeadFilters((f) => ({ ...f, followup: f.followup === "pending" ? "" : "pending", followupDate: "" }))}
+                sx={{ height: 36, fontWeight: 600, bgcolor: leadFilters.followup === "pending" ? "#9A3412" : "#fff", color: leadFilters.followup === "pending" ? "#fff" : "#9A3412", border: "1px solid #BCC9D6" }}
+              />
+            </>
+          )}
           {isChairman && (
             <Chip
               clickable
