@@ -7,6 +7,7 @@ import { LogDialog } from "./ContactAttemptTab";
 import { TimelineDialog } from "./RecyclingQueueTab";
 import SaleWizardDialog from "./SaleWizardDialog";
 import DiscountRequestDialog from "./DiscountRequestDialog";
+import AgreementCard from "./AgreementCard";
 
 const API = import.meta.env.VITE_INVOICE_API_URL || import.meta.env.VITE_API_URL ||
   (["localhost", "127.0.0.1"].includes(window.location.hostname)
@@ -143,6 +144,8 @@ export default function LeadDrawer({ lead, onClose, onFollowup, onNotes, onChang
         Log Attempt is self-reported and saved with your name and server time. Change the status from the Status column in the list.
         Discount Request and Convert to Sale follow the existing approval rules.
       </Typography>
+
+      <AgreementCard lead={lead} />
 
       <Box sx={card}>
         <Typography fontWeight={700} sx={{ mb: 1.5 }}>Customer information</Typography>
